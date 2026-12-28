@@ -2,7 +2,128 @@
 
 n8n nodes that replace personal data with tokens before it goes to an AI model, and put it back afterwards.
 
-- [Real-data check](docs/real-data-check.md)
+> **Early version with known gaps:** in some cases plain text still reaches the model, see [Known gaps](#known-gaps-021). Do not use it with real data yet.
+
+| Node | Kind | Purpose |
+|---|---|---|
+| **Pseudonymisieren** | Main flow | Replaces item data before an AI step |
+| **Re-Identifizieren** | Main flow | Resolves the tokens in AI answers |
+| **Pseudonymizer (Chat Model)** | Sub-node (wrapper) | Sits between AI node and model, so history and tool results are covered as well |
+
+```
+Main flow:  [data] → Pseudonymisieren → [AI node] → Re-Identifizieren → [next]
+
+Wrapper:    AI Agent ──Chat Model── Pseudonymizer ──Chat Model── OpenAI/Anthropic/…
+               └──Tools── ERP, mail, …
+```
+
+`Frau Sabine Brenner, s.brenner@gartenlust.example, DE89 3704 …` becomes `Frau «PERSON_UNCU5», «EMAIL_2NGLZ», «IBAN_FW88R»`. The user interface and the recognition rules are made for German data.
+
+## Wrapper: Pseudonymizer (Chat Model)
+
+Connect it to the "Chat Model" input instead of the model, and connect the real model to the wrapper. It works with every node that has this input (AI Agent, Basic LLM Chain, Text Classifier, Information Extractor …).
+
+One agent run:
+
+1. System prompt, question and history go to the model **pseudonymised**, with a hint to keep the tokens unchanged (can be switched off).
+2. If the model calls a tool, for example `kunde_suchen(«FIRMA_RMJZV»)`, the wrapper **puts the real values into the arguments** before the agent runs the tool.
+3. What the tool returns goes to the model pseudonymised again with the next call.
+4. The final answer reaches the agent in plain text.
+
+**How to check:** the log of the model node (for example "OpenAI Chat Model") shows exactly what went to the provider.
+
+**How it works:** the wrapper is derived from the real model with `Object.create()` and overrides only `generate()`. The checks of n8n and LangChain stay valid, callbacks and credentials are inherited, `bindTools` and `withStructuredOutput` work. The node does not bring its own `@langchain/core`; where classes are needed it loads them from the n8n installation. Tested with `@langchain/core` 1.2.8 (n8n 2.49.5).
+
+**Limits:**
+
+- No token streaming: the answer arrives in one piece, because tokens could otherwise be torn apart between chunks.
+- In random mode the same customer gets a new token **per execution**. This does no harm to a chat memory, because the history is replaced again each time.
+- The wrapper node shows no input or output data in the editor; the log is at the model node.
+
+**Together with the main flow nodes:** with the same scope, all three nodes share one mapping. The wrapper resolves tokens of "Pseudonymisieren" in tool calls, and "Re-Identifizieren" resolves tokens of the wrapper.
+
+## Token format
+
+`«TYPE_XXXXX»`: type and 5 characters of `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0/O/1/I, upper case only, so that models make fewer copying mistakes; about 33.5 million combinations per type). Within one execution the same value always gets the same token, also across items.
+
+| Mode | Behaviour | Use |
+|---|---|---|
+| **Random** (default) | New tokens in every execution | Normal case; the provider cannot link several runs |
+| **Fixed (HMAC)** | Same value and same secret give the same token | Memory, vector databases, flows over several executions; needs the credential "Pseudonymizer Secret" |
+
+## Recognition
+
+| Rule | Type | Note |
+|---|---|---|
+| Dictionary | any (for example `FIRMA`, `PERSON`) | Master data passed in by expression; the most reliable rule |
+| E-mail address | `EMAIL` | Case-insensitive |
+| IBAN | `IBAN` | With checksum |
+| VAT ID | `USTID` | DE, AT, CH, NL, FR, IT, BE, ES |
+| Credit card | `KARTE` | Luhn check |
+| German tax ID | `STEUERID` | With check digit |
+| Phone number | `TELEFON` | National and international, 7 to 15 digits |
+| Street and number | `ADRESSE` | Endings such as -straße, -weg, -gasse, -platz |
+| Postcode and town | `ORT` | Also "Kirchberg an der Murr" |
+| Salutation and name | `PERSON` | Herr/Frau/Dr./Prof. and 1 or 2 names |
+| **Field name rules** | per field | JSON `"city": "…"` and XML `<city>…</city>`: values of known fields are always replaced. The list can be changed; `name` is left out on purpose, because it would replace item names |
+| Own patterns | any | Regular expression; capture group 1 is replaced if there is one |
+
+**Follow-up of names** (option, on by default): once "Frau Sabine Brenner" is recognised, "Brenner" is replaced elsewhere too. Side effect: in "Herr Müller Bescheid geben" the word "Bescheid" is taken for a part of the name. The model loses some context, no data leaves.
+
+If matches overlap, the longest one wins. Tokens already in the text are not replaced again.
+
+## Known gaps (0.2.1)
+
+In these cases **plain text** reaches the model:
+
+- **Recognised values are not found again everywhere:** if "Frau Sabine Brenner" is replaced in one message, "Sabine Brenner" without salutation stays in other messages, tool arguments and tool results.
+- **Field name rules in the node "Pseudonymisieren"** work only for JSON or XML inside a text, not for normal item fields such as `firstName` or `city`.
+- **Numbers** in JSON such as `"zipCode": 12345` are not replaced, nor is JSON with escaped quotes.
+- **Spellings:** "Stuttgarter Straße 12", "Überlinger Weg 3", "(030) 23125-045", "+49 (30) 23125045", "Frau von Stein" and names with characters such as é or Ş are not or only partly recognised.
+- **Names without salutation**, for example in signatures, are found by the dictionary only.
+
+Putting values back can also break JSON in an answer if the plain text contains quotes or the model drops the token delimiters.
+
+## Mapping (where the plain text is kept)
+
+By default **only in the memory** of the n8n process, key `executionId:scope`, for 60 minutes. "Re-Identifizieren" deletes the mapping afterwards (option, on by default). Nothing of it is written to the n8n database.
+
+This does **not** work with sub-workflows (own execution ID), Wait nodes or a restart of n8n, queue mode if another worker continues the execution, and a test of "Re-Identifizieren" alone in the editor. For these cases switch on "Zuordnung im Item mitführen" in the node "Pseudonymisieren" and select "Ausdruck / Item-Feld" in "Re-Identifizieren" (preset: `$('Pseudonymisieren').item.json._pseudonymizer.mapping`). The plain text is then part of the execution logs.
+
+## Checks when putting values back
+
+- Tokens are also recognised if the model drops the delimiters, writes them as `[…]` or `"…"`, or in lower case.
+- **Unknown tokens** (known type, unknown suffix) are invented or damaged. Depending on the setting this is an error (default), a warning in `_pseudonymizer.unknown`, or ignored.
+- Normal text such as `my_value` is never treated as a token.
+
+Hint for your own system prompt: „Platzhalter im Format «TYP_XXXXX» sind Personen-/Firmendaten. Übernimm sie exakt und unverändert, erfinde keine neuen.“
+
+## Data protection
+
+This is **pseudonymisation** (Art. 4 No. 5 GDPR), not anonymisation: the data stays personal data, and recognition is not complete. The input **before** the node is still in plain text in the execution data of n8n; set retention and pruning (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`).
+
+## Build and try
+
+Requires Node.js 22.
+
+```
+npm ci
+npm test
+npm pack
+```
+
+`npm test` builds to `dist/` and runs the tests. Install the package file in a self-hosted n8n (in the container: `cd ~/.n8n/nodes && npm install /path/n8n-nodes-pseudonymizer-<version>.tgz`) and restart n8n.
+
+Example workflows in `examples/`, with invented data:
+
+- `test-roundtrip.workflow.json`: main flow nodes, the AI is simulated by a Code node, no credentials needed
+- `test-agent-huelle.workflow.json`: AI Agent, wrapper, OpenAI and a simulated ERP tool; needs an OpenAI credential or another model
+
+Further documents: [Changelog](CHANGELOG.md), [Real-data check](docs/real-data-check.md).
+
+## Development and review
+
+AI tools are used in the development of this project. Every domain decision, such as recognition rules, field lists and defaults, is reviewed and approved by a responsible person of the company before it is merged.
 
 ## License
 

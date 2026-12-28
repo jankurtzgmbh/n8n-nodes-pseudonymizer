@@ -1,0 +1,52 @@
+{
+  "name": "n8n-nodes-pseudonymizer",
+  "version": "0.2.1",
+  "description": "Pseudonymisiert personenbezogene Daten in n8n, bevor sie an eine KI gehen, und setzt sie danach wieder ein.",
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "pseudonymization",
+    "pii",
+    "dsgvo",
+    "ai"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "Jan Kurtz GmbH"
+  },
+  "homepage": "https://github.com/jankurtzgmbh/n8n-nodes-pseudonymizer",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jankurtzgmbh/n8n-nodes-pseudonymizer.git"
+  },
+  "main": "index.js",
+  "scripts": {
+    "build": "rm -rf dist && tsc && node scripts/copy-icons.mjs",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "files": [
+    "dist/lib",
+    "dist/nodes",
+    "dist/credentials"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/PseudonymizerSecretApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Pseudonymize/Pseudonymize.node.js",
+      "dist/nodes/Depseudonymize/Depseudonymize.node.js",
+      "dist/nodes/PseudonymizerChatModel/PseudonymizerChatModel.node.js"
+    ]
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "devDependencies": {
+    "@langchain/core": "^1.2.8",
+    "@types/node": "^22.0.0",
+    "n8n-workflow": "^2.0.0",
+    "typescript": "^5.0.0"
+  }
+}
