@@ -44,7 +44,7 @@
     "n8n-workflow": "*"
   },
   "devDependencies": {
-    "@langchain/core": "^1.2.8",
+    "@langchain/core": "^1.5.7",
     "@types/node": "^22.0.0",
     "n8n-workflow": "^2.0.0",
     "typescript": "^5.0.0"
