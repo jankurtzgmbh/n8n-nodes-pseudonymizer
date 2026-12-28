@@ -4,6 +4,7 @@ import {
 	BUILTIN_DETECTORS,
 	DEFAULT_KEY_FIELDS,
 	keyFieldDetectors,
+	keyFieldTypes,
 	parseDictionary,
 	parseKeyFields,
 	type RegexDetector,
@@ -56,12 +57,12 @@ export const detectionProperties: INodeProperties[] = [
 		description: 'Typ für Einträge ohne eigenen Typ (A-Z, 0-9)',
 	},
 	{
-		displayName: 'Feldnamen-Regeln (JSON/XML)',
+		displayName: 'Feldnamen-Regeln',
 		name: 'keyFields',
 		type: 'json',
 		default: JSON.stringify(DEFAULT_KEY_FIELDS, null, 2),
 		description:
-			'Werte dieser Felder werden in JSON ("city": "…") und XML (<city>…</city>) immer ersetzt — wichtig für ERP-Antworten. Leer = aus.',
+			'Werte dieser Felder werden immer ersetzt: in Item-Feldern, Tool-Argumenten, JSON ("city": "…") und XML (<city>…</city>). Zahlen werden dabei zu Text. Leer = aus.',
 	},
 	{
 		displayName: 'Eigene Muster',
@@ -122,7 +123,7 @@ export function buildPseudonymizeOptions(getParam: GetParam, i: number, learnNam
 		(getParam('dictionaryDefaultType', i, 'BEGRIFF') as string) || 'BEGRIFF',
 	).map((e) => ({ ...e, type: normalizeType(e.type) }));
 
-	return { detectors, dictionary, learnNames };
+	return { detectors, dictionary, learnNames, keyFields: keyFieldTypes(normalizedKeyFields) };
 }
 
 export function sessionDelimiters(options: IDataObject): { open: string; close: string } {

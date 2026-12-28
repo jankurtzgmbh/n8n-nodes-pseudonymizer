@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-pseudonymizer",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pseudonymisiert personenbezogene Daten in n8n, bevor sie an eine KI gehen, und setzt sie danach wieder ein.",
   "keywords": [
     "n8n-community-node-package",

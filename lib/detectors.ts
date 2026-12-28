@@ -11,6 +11,8 @@ export interface Span {
 	priority: number;
 	/** Klartext-Wert, falls abweichend vom Textausschnitt (z.B. JSON-unescaped) */
 	value?: string;
+	/** text around the token, needed where a JSON number becomes a string */
+	quote?: string;
 }
 
 export interface RegexDetector {
@@ -22,7 +24,11 @@ export interface RegexDetector {
 	group?: number;
 	validate?: (match: string) => boolean;
 	/** wandelt den Ausschnitt in den zu speichernden Klartext um */
-	transform?: (match: string) => string;
+	transform?: (match: string, all: RegExpMatchArray) => string;
+	/** next shorter candidate if validate() refuses the match, undefined = give up */
+	shorten?: (match: string) => string | undefined;
+	/** quote to put around the token (JSON numbers) */
+	quote?: (all: RegExpMatchArray) => string;
 	defaultOn: boolean;
 }
 
@@ -82,16 +88,106 @@ function digitCount(s: string): number {
 
 // ---------- Regex-Detektoren (deutsch/EU-fokussiert) ----------
 
-const UPPER = 'A-ZÄÖÜ';
-const LOWER = 'a-zäöüß';
-const NAME = `[${UPPER}][${LOWER}]+(?:-[${UPPER}][${LOWER}]+)?`;
+/** Word boundaries that know umlauts and accents (\b does not). */
+const START = '(?<![\\p{L}\\p{M}\\p{N}])';
+const END = '(?![\\p{L}\\p{M}\\p{N}])';
+/** Blank within a line */
+const BLANK = '[ \\t\\u00a0]';
+
+/** Matches a word in lower case, capitalised or in capitals. */
+const anyCase = (word: string): string =>
+	[...word].map((c) => (c.toUpperCase() !== c && c !== 'ß' ? `[${c}${c.toUpperCase()}]` : c.replace('.', '\\.'))).join('');
+
+// ---------- Names ----------
+
+const NAME_PART = "(?:\\p{Lu}['’])?\\p{Lu}[\\p{L}\\p{M}]+";
+const NAME = `${NAME_PART}(?:-${NAME_PART})*${END}`;
+const PARTICLE_WORDS =
+	'von|van|vom|zu|zum|zur|der|den|dem|de|di|da|del|della|la|le|du|ten|ter|bin|ibn|al|el|Von|Van|Vom|Zu|Zum|Zur|De|Di|Da|Del|Della|La|Le|Du|Ten|Ter|Al|El';
+const PARTICLES = `(?:(?:${PARTICLE_WORDS})${BLANK}+){0,3}`;
+const TITLE = `(?:(?:Dr|Prof|Dipl|Mag|Ing|Kfm|med|dent|vet|jur|rer|nat|pol|phil|oec|habil|h\\.${BLANK}?c|\\p{Lu})\\.[ \\t\\u00a0-]*)`;
+/** "Müller von der Muster GmbH": the second part is a company, not a name */
+const LEGAL_FORM = `(?:(?:&|und)${BLANK}+Co|GmbH|mbH|AG|KG|KGaA|OHG|GbR|UG|SE|Ltd|Inc|B\\.V)${END}`;
+const NO_COMPANY = `(?!${BLANK}+${LEGAL_FORM})`;
+
+/**
+ * Words that often stand next to a name or in a signature but are no names. They end a recognised name
+ * and are never followed up in other places.
+ */
+const NO_NAME = new Set(
+	(
+		'ab abteilung adresse am an anbei angebot anfrage auch auftrag aus außerdem bei bescheid bestellung bestens bis bitte buchhaltung ' +
+		'danke das dein deine dem den der die durch ein eine einkauf email es fax firma für geschäftsführer geschäftsführung gern gerne ' +
+		'gruß grüße haben hat hatte herr herrn frau ich ihr ihre ihren im in info innendienst ist kann können könnte könnten kunde kundennummer kundenservice kundin lager ' +
+		'leitung lieferadresse lieferanschrift lieferung liefertermin mail mit mobil möchte möchten nach oder rechnung reklamation rückfrage rückruf ' +
+		'sachbearbeiter sachbearbeitung sehr sind soll sollen sekretariat service sie tel telefon termin team über um und uns unser unsere verkauf ' +
+		'versand vertrieb vielen von war waren wegen wird wir wurde würde würden zentrale zu zum zur'
+	).split(' '),
+);
+/** Names that are everyday adjectives as well: followed up only where they are capitalised. */
+const ADJECTIVES = new Set(
+	'alt blank braun breit bunt dick dunkel ernst fest frei fromm gelb grau groß grün gut hart hell hoch jung kalt klein klug kurz lang lange neu reich rot scharf schön schwarz spät stark still stolz süß tief weiß wild'.split(' '),
+);
+
+const isNoName = (word: string): boolean => NO_NAME.has(word.toLowerCase());
+
+/** Cuts words that are no names off the end, together with particles left over: "Müller Bescheid" -> "Müller". */
+function trimName(name: string): string | undefined {
+	let out = name;
+	for (;;) {
+		const m = /^([\s\S]*?)\s+(\S+)$/.exec(out);
+		if (!m || !(isNoName(m[2]) || new RegExp(`^(?:${PARTICLE_WORDS})$`).test(m[2]))) break;
+		out = m[1];
+	}
+	return out === name ? undefined : out;
+}
+
+/**
+ * What to look for in other places once a name is known: the full name, first and last names alone, and a
+ * last part with particles as a phrase ("von der Heide", but not "Heide", because it may be a department).
+ */
+export function nameVariants(name: string): string[] {
+	const full = name.trim();
+	const particle = new RegExp(`(?<=\\S)[\\s,]+((?:(?:${PARTICLE_WORDS})\\s+)+\\S.*)$`).exec(full);
+	const words = (particle ? full.slice(0, particle.index) : full).split(/[\s,;/&]+/);
+	const parts = words.filter((w) => /^[\p{L}][\p{L}\p{M}'’-]{2,}$/u.test(w) && !new RegExp(`^(?:${PARTICLE_WORDS})$`).test(w));
+	return [full, ...(particle ? [particle[1]] : []), ...parts].filter((v) => !isNoName(v));
+}
+
+// ---------- Streets ----------
+
+const STREET_WORD = `(?:${['straße', 'strasse'].map(anyCase).join('|')}|${anyCase('str')}\\.)`;
+const WAY_WORD = `(?:${['weg', 'gasse', 'platz', 'allee', 'ring', 'damm', 'ufer', 'steige', 'pfad'].map(anyCase).join('|')})`;
+const STREET_ADJECTIVE = `(?:(?:Äußere|Innere|Obere|Untere|Vordere|Hintere|Mittlere|Alte|Neue|Große|Kleine|Lange|Kurze|Hohe)[rn]?${BLANK}+)?`;
+const STREET = [
+	// Musterstraße, Kurt-Muster-Straße, Dr.-Muster-Str., musterstraße
+	`(?:[\\p{L}\\p{M}]+\\.?-){0,6}[\\p{L}\\p{M}]*${STREET_WORD}`,
+	`(?:[\\p{L}\\p{M}]+\\.?-){0,6}\\p{Lu}[\\p{L}\\p{M}]*${WAY_WORD}`,
+	// Stuttgarter Straße, Überlinger Weg
+	`\\p{Lu}[\\p{L}\\p{M}-]*${BLANK}+(?:${STREET_WORD}|${WAY_WORD})`,
+].join('|');
+const HOUSE_NUMBER = `\\d{1,4}(?:${BLANK}?[a-zA-Z]${END})?(?:${BLANK}?[-–/+]${BLANK}?\\d{1,4}(?:${BLANK}?[a-zA-Z]${END})?)?`;
+
+// ---------- Phone numbers ----------
+
+const PHONE_GAP = '[ \\t\\u00a0/.\\-–]{0,3}';
+// At least one separator per group: without it, long rows of digits could be split in countless ways.
+const PHONE_REST = `(?:${PHONE_GAP.replace('{0,3}', '{1,3}')}\\d+){0,6}`;
+const PHONE = [
+	// +49 171 …, +49 (0)30 …, +49 (30) …, 0049 …
+	`(?<![\\w+])(?:\\+|00)\\d{1,3}${PHONE_GAP}(?:\\(0\\)${PHONE_GAP})?(?:\\(\\d{1,5}\\)|\\d{2,5})${PHONE_GAP}\\d{2,}${PHONE_REST}`,
+	// (030) …
+	`\\(0\\d{1,5}\\)${PHONE_GAP}\\d{2,}${PHONE_REST}`,
+	// 030 …
+	`(?<![\\w+]|\\d[.,])0\\d{2,5}${PHONE_GAP}\\d{2,}${PHONE_REST}`,
+].join('|');
 
 export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'email',
 		type: 'EMAIL',
 		label: 'E-Mail-Adressen',
-		regex: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+		regex: /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}.-]+\.\p{L}{2,}/gu,
 		defaultOn: true,
 	},
 	{
@@ -129,18 +225,17 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 		id: 'phone',
 		type: 'TELEFON',
 		label: 'Telefon-/Faxnummern',
-		regex: /(?:(?<![\w+])(?:\+|00)\d{1,3}[\s/.-]?(?:\(0\)[\s/.-]?)?\d{2,5}(?:[\s/.-]?\d{2,}){1,4}|(?<![\w+.])0\d{2,5}[\s/-]?\d{3,}(?:[\s-]?\d{1,5}){0,3})(?![\w.]\d)/g,
+		regex: new RegExp(`(?:${PHONE})(?![\\w.]\\d)`, 'gu'),
 		validate: (m) => digitCount(m) >= 7 && digitCount(m) <= 15,
+		// a number that follows directly must not make the whole match invalid
+		shorten: (m) => (digitCount(m) > 15 ? /^(.*\d)[^\d]+\d+$/s.exec(m)?.[1] : undefined),
 		defaultOn: true,
 	},
 	{
 		id: 'street',
 		type: 'ADRESSE',
 		label: 'Straße + Hausnummer',
-		regex: new RegExp(
-			`\\b[${UPPER}][${LOWER}]+(?:[- ][${UPPER}]?[${LOWER}]+)*(?:straße|strasse|str\\.|weg|gasse|platz|allee|ring|damm|ufer|steige|pfad)\\s+\\d{1,4}(?:\\s?[a-zA-Z])?\\b`,
-			'g',
-		),
+		regex: new RegExp(`${START}${STREET_ADJECTIVE}(?:${STREET})${BLANK}*${HOUSE_NUMBER}(?!\\d)`, 'gu'),
 		defaultOn: true,
 	},
 	{
@@ -148,8 +243,8 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 		type: 'ORT',
 		label: 'PLZ + Ort',
 		regex: new RegExp(
-			`\\b\\d{5}\\s+[${UPPER}][${LOWER}]+(?:-[${UPPER}][${LOWER}]+)*(?:\\s(?:an der|am|im|in der|ob der|bei)\\s[${UPPER}][${LOWER}]+)?`,
-			'g',
+			`\\b\\d{5}\\s+(?:(?:Bad|Sankt|St\\.)${BLANK}+)?${NAME}(?:\\s(?:an der|am|im|in der|ob der|bei)\\s${NAME})?`,
+			'gu',
 		),
 		defaultOn: true,
 	},
@@ -158,10 +253,28 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 		type: 'PERSON',
 		label: 'Namen nach Anrede (Herr/Frau/Dr. …)',
 		regex: new RegExp(
-			`\\b(?:Herrn?|Frau|Hr\\.|Fr\\.|Dr\\.|Prof\\.)\\s+(?:(?:Dr|Prof)\\.\\s+)*(${NAME}(?:\\s+${NAME})?)`,
-			'gd',
+			`${START}(?:Herrn?|Frau|Hr\\.|Fr\\.|Dr\\.|Prof\\.)\\s+${TITLE}*(${PARTICLES}${NAME}` +
+				// up to two more names; on a new line only if it does not start an address
+				`(?:(?:${BLANK}+${PARTICLES}${NAME}|${BLANK}*\\r?\\n${BLANK}*${NAME}(?!${BLANK}*\\d|\\.))${NO_COMPANY})?` +
+				`(?:${BLANK}+${PARTICLES}${NAME}${NO_COMPANY})?)`,
+			'gdu',
 		),
 		group: 1,
+		validate: (m) => trimName(m) === undefined,
+		shorten: trimName,
+		defaultOn: true,
+	},
+	{
+		id: 'signature',
+		type: 'PERSON',
+		label: 'Name unter der Grußformel',
+		regex: new RegExp(
+			`${START}(?:Grüßen?|Grüssen?|Gruß|Gruss|MfG|[VL]G|[Rr]egards)(?:${BLANK}+(?:aus|nach|from)${BLANK}+[\\p{L}-]+)?${BLANK}*[,.!]?${BLANK}*(?:\\r?\\n${BLANK}*){1,3}` +
+				`${TITLE}*(${PARTICLES}${NAME}(?:${BLANK}+${PARTICLES}${NAME}){0,2})(?=${BLANK}*(?:[,|(]|\\r?\\n|$))`,
+			'gdu',
+		),
+		group: 1,
+		validate: (m) => !m.split(/\s+/).some(isNoName) && !new RegExp(START + LEGAL_FORM, 'u').test(m),
 		defaultOn: true,
 	},
 ];
@@ -174,15 +287,24 @@ export function runRegexDetector(text: string, det: RegexDetector, priority: num
 		const g = det.group ?? 0;
 		const idx = (m as RegExpMatchArray & { indices?: Array<[number, number] | undefined> }).indices?.[g];
 		if (!idx) continue;
-		const value = text.slice(idx[0], idx[1]);
+		let value = text.slice(idx[0], idx[1]);
 		if (!value.trim()) continue;
-		if (det.validate && !det.validate(value)) continue;
+		while (det.validate && !det.validate(value)) {
+			const shorter = det.shorten?.(value);
+			if (!shorter) {
+				value = '';
+				break;
+			}
+			value = shorter;
+		}
+		if (!value) continue;
 		spans.push({
 			start: idx[0],
-			end: idx[1],
+			end: idx[0] + value.length,
 			type: det.type,
 			priority,
-			value: det.transform ? det.transform(value) : undefined,
+			value: det.transform ? det.transform(value, m) : undefined,
+			quote: det.quote?.(m),
 		});
 	}
 	return spans;
@@ -224,6 +346,20 @@ function unescapeJsonString(raw: string): string {
 	}
 }
 
+/** JSON within a JSON string: the quotes carry 1, 3, 7 … backslashes, one level more each time. */
+function unescapeNested(raw: string, backslashes: number): string {
+	let out = raw;
+	for (let n = backslashes; n > 0; n = (n - 1) / 2) out = unescapeJsonString(out);
+	return unescapeJsonString(out);
+}
+
+/** Field name (lower case) -> type, for data that is not text. */
+export function keyFieldTypes(map: Record<string, string[]>): Map<string, string> {
+	const out = new Map<string, string>();
+	for (const [type, keys] of Object.entries(map)) for (const k of keys) if (!out.has(k.toLowerCase())) out.set(k.toLowerCase(), type);
+	return out;
+}
+
 /** Erzeugt pro Typ einen JSON- und einen XML-Detektor für die angegebenen Feldnamen. */
 export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[] {
 	const out: RegexDetector[] = [];
@@ -237,6 +373,25 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 			regex: new RegExp(`"(?:${alt})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)+)"`, 'gi'),
 			group: 1,
 			transform: unescapeJsonString,
+			defaultOn: true,
+		});
+		out.push({
+			id: `key-json-nested-${type}`,
+			type,
+			label: `JSON-Feld im Text (${type})`,
+			regex: new RegExp(`(?<!\\\\)(\\\\+)"(?:${alt})\\1"\\s*:\\s*\\1"([\\s\\S]+?)(?<!\\\\)\\1"`, 'gi'),
+			group: 2,
+			transform: (v, m) => unescapeNested(v, m[1].length),
+			defaultOn: true,
+		});
+		out.push({
+			id: `key-json-number-${type}`,
+			type,
+			label: `JSON-Zahl (${type})`,
+			regex: new RegExp(`(?<!\\\\)(\\\\*)"(?:${alt})\\1"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)(?=\\s*[,}\\]])`, 'gi'),
+			group: 2,
+			// a token is text, so the number needs quotes to keep the JSON valid
+			quote: (m) => `${m[1]}"`,
 			defaultOn: true,
 		});
 		out.push({
@@ -290,22 +445,44 @@ function escapeRe(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Wörterbuch-Treffer, case-insensitive, an Wortgrenzen; längste Begriffe zuerst. */
-export function runDictionary(text: string, entries: DictionaryEntry[], priority: number): Span[] {
-	if (!entries.length) return [];
+type Matcher = Array<{ regex: RegExp; types: Map<string, string>; fallback: string }>;
+/** Compiling is the expensive part with large master data lists, so it is done once per list. */
+const matchers = new WeakMap<DictionaryEntry[], Matcher>();
+
+const lookupKey = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function matcherFor(entries: DictionaryEntry[]): Matcher {
+	let matcher = matchers.get(entries);
+	if (matcher) return matcher;
+	matcher = [];
 	const sorted = [...entries].sort((a, b) => b.value.length - a.value.length);
-	const spans: Span[] = [];
 	// in Blöcken, damit die Regex nicht explodiert (große Stammdatenlisten)
 	const CHUNK = 500;
 	for (let i = 0; i < sorted.length; i += CHUNK) {
 		const chunk = sorted.slice(i, i + CHUNK);
-		const typeByLower = new Map(chunk.map((e) => [e.value.trim().toLowerCase(), e.type]));
+		const types = new Map<string, string>();
+		for (const e of chunk) if (!types.has(lookupKey(e.value))) types.set(lookupKey(e.value), e.type);
 		const alternation = chunk.map((e) => escapeRe(e.value.trim()).replace(/\s+/g, '\\s+')).join('|');
-		const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternation})(?![\\p{L}\\p{N}])`, 'giu');
-		for (const m of text.matchAll(re)) {
-			const key = m[0].replace(/\s+/g, ' ').toLowerCase();
-			const type = typeByLower.get(key) ?? chunk[0].type;
-			spans.push({ start: m.index!, end: m.index! + m[0].length, type, priority });
+		matcher.push({ regex: new RegExp(`${START}(${alternation})((?:['’]?s)?)${END}`, 'giu'), types, fallback: chunk[0].type });
+	}
+	matchers.set(entries, matcher);
+	return matcher;
+}
+
+/**
+ * Wörterbuch-Treffer, case-insensitive, an Wortgrenzen; längste Begriffe zuerst.
+ * Persons are also found in the genitive ("Brenners").
+ */
+export function runDictionary(text: string, entries: DictionaryEntry[], priority: number, followUp = false): Span[] {
+	const spans: Span[] = [];
+	if (!entries.length) return spans;
+	for (const { regex, types, fallback } of matcherFor(entries)) {
+		for (const m of text.matchAll(regex)) {
+			const type = types.get(lookupKey(m[1])) ?? fallback;
+			// "2 m klein" is not Mrs Klein
+			if (followUp && type === 'PERSON' && ADJECTIVES.has(m[1])) continue;
+			const length = type === 'PERSON' ? m[0].length : m[1].length;
+			spans.push({ start: m.index!, end: m.index! + length, type, priority });
 		}
 	}
 	return spans;

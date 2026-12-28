@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.2]
+
+### Fixed
+- Recognised values are found again in all messages of a model call (also in earlier ones), in tool arguments and tool results, and in all items of the node „Pseudonymisieren“
+- Field name rules also apply to normal item fields and to tool arguments, to numbers and to JSON with escaped quotes
+- Streets in several words („Stuttgarter Straße 12“) or with umlauts, phone numbers with brackets, names with particles, initials, titles or other letters („Frau von Stein“, „Herr Şahin“) and e-mail addresses with umlauts are recognised
+- A phone number followed directly by another number is no longer skipped
+- Putting values back keeps JSON valid if the value contains quotes or the model drops the token delimiters
+- Very long texts without blanks no longer take seconds
+
+### Added
+- Recognition of the name below the closing phrase of a mail („Name unter der Grußformel“, on by default)
+
+### Changed
+- Everyday words next to a name („Bescheid“, „Bitte“) are no longer replaced as part of the name
+- Numbers replaced by a field name rule become text and come back as text
+
 ## [0.2.1]
 
 ### Fixed

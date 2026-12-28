@@ -142,6 +142,7 @@ export class Depseudonymize implements INodeType {
 				let restored = 0;
 				const unknown: string[] = [];
 				const json = applyToItem(items[i].json, parseFieldList(this.getNodeParameter('fields', i, '') as string), (text) => {
+					if (typeof text !== 'string') return text;
 					const r = restoreText(text, session!);
 					restored += r.restored;
 					unknown.push(...r.unknown);
