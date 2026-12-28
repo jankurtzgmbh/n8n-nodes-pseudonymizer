@@ -8,7 +8,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { pseudonymizeText, type TokenMode } from '../../lib/engine';
+import { learnFromText, pseudonymizeField, pseudonymizeText, type TokenMode } from '../../lib/engine';
 import { applyToItem, parseFieldList } from '../../lib/fields';
 import { buildPseudonymizeOptions, detectionProperties, sessionDelimiters, tokenModeProperty } from '../../lib/params';
 import { getOrCreateSession, vaultKey } from '../../lib/vault';
@@ -40,7 +40,7 @@ export class Pseudonymize implements INodeType {
 				type: 'string',
 				default: '',
 				placeholder: 'z.B. text, body.html, kunde.name',
-				description: 'Kommagetrennte Feldpfade. Leer = alle Textwerte im Item.',
+				description: 'Kommagetrennte Feldpfade. Leer = alle Werte im Item.',
 			},
 			...detectionProperties,
 			{
@@ -121,19 +121,39 @@ export class Pseudonymize implements INodeType {
 			throw new NodeOperationError(this.getNode(), (e as Error).message);
 		}
 
+		const settingsFor = (i: number) => ({
+			fields: parseFieldList(this.getNodeParameter('fields', i, '') as string),
+			pseudoOpts: buildPseudonymizeOptions(
+				(name, idx, fb) => this.getNodeParameter(name, idx, fb as never),
+				i,
+				options.learnNames !== false,
+			),
+		});
+
+		// First pass over all items: a name recognised in the last item is then hidden in the first one as well.
+		const settings: Array<ReturnType<typeof settingsFor> | undefined> = [];
 		for (let i = 0; i < items.length; i++) {
 			try {
-				const fields = parseFieldList(this.getNodeParameter('fields', i, '') as string);
-				const pseudoOpts = buildPseudonymizeOptions(
-					(name, idx, fb) => this.getNodeParameter(name, idx, fb as never),
-					i,
-					options.learnNames !== false,
-				);
+				const { fields, pseudoOpts } = (settings[i] = settingsFor(i));
+				applyToItem(items[i].json, fields, (value, key) => {
+					if (!pseudonymizeField(key, value, session, pseudoOpts)) learnFromText(typeof value === 'string' ? value : '', session, pseudoOpts);
+					return value;
+				});
+			} catch {
+				settings[i] = undefined; // reported in the second pass, with the error handling of the node
+			}
+		}
+
+		for (let i = 0; i < items.length; i++) {
+			try {
+				const { fields, pseudoOpts } = settings[i] ?? settingsFor(i);
 
 				const stats: Record<string, number> = {};
 				let total = 0;
-				const json = applyToItem(items[i].json, fields, (text) => {
-					const r = pseudonymizeText(text, session, pseudoOpts);
+				const json = applyToItem(items[i].json, fields, (value, key) => {
+					const field = pseudonymizeField(key, value, session, pseudoOpts);
+					if (!field && typeof value !== 'string') return value;
+					const r = field ?? pseudonymizeText(String(value), session, pseudoOpts);
 					total += r.replacements;
 					for (const [t, c] of Object.entries(r.byType)) stats[t] = (stats[t] ?? 0) + c;
 					return r.text;

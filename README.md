@@ -2,7 +2,7 @@
 
 n8n nodes that replace personal data with tokens before it goes to an AI model, and put it back afterwards.
 
-> **Early version with known gaps:** in some cases plain text still reaches the model, see [Known gaps](#known-gaps-021). Do not use it with real data yet.
+> **Recognition is never complete.** Some plain text can still reach the model, see [Limits of recognition](#limits-of-recognition). Check it with your own kind of data, using invented values, before you use it for real.
 
 | Node | Kind | Purpose |
 |---|---|---|
@@ -56,33 +56,38 @@ One agent run:
 | Rule | Type | Note |
 |---|---|---|
 | Dictionary | any (for example `FIRMA`, `PERSON`) | Master data passed in by expression; the most reliable rule |
-| E-mail address | `EMAIL` | Case-insensitive |
+| E-mail address | `EMAIL` | Case-insensitive, also with umlauts |
 | IBAN | `IBAN` | With checksum |
 | VAT ID | `USTID` | DE, AT, CH, NL, FR, IT, BE, ES |
 | Credit card | `KARTE` | Luhn check |
 | German tax ID | `STEUERID` | With check digit |
-| Phone number | `TELEFON` | National and international, 7 to 15 digits |
-| Street and number | `ADRESSE` | Endings such as -straße, -weg, -gasse, -platz |
+| Phone number | `TELEFON` | National and international, 7 to 15 digits, also `(030) …` and `+49 (30) …` |
+| Street and number | `ADRESSE` | Endings such as -straße, -weg, -gasse, -platz, also as a word of its own ("Stuttgarter Straße 12") |
 | Postcode and town | `ORT` | Also "Kirchberg an der Murr" |
-| Salutation and name | `PERSON` | Herr/Frau/Dr./Prof. and 1 or 2 names |
-| **Field name rules** | per field | JSON `"city": "…"` and XML `<city>…</city>`: values of known fields are always replaced. The list can be changed; `name` is left out on purpose, because it would replace item names |
+| Salutation and name | `PERSON` | Herr/Frau/Dr./Prof. and 1 to 3 names, with titles, initials and particles ("Frau von Stein") |
+| Name below the closing phrase | `PERSON` | "Mit freundlichen Grüßen", "Viele Grüße", "MfG" … and a line with 1 to 3 names |
+| **Field name rules** | per field | Values of known fields are always replaced: item fields, tool arguments, JSON `"city": "…"` (also escaped, and numbers) and XML `<city>…</city>`. The list can be changed; `name` is left out on purpose, because it would replace item names |
 | Own patterns | any | Regular expression; capture group 1 is replaced if there is one |
 
-**Follow-up of names** (option, on by default): once "Frau Sabine Brenner" is recognised, "Brenner" is replaced elsewhere too. Side effect: in "Herr Müller Bescheid geben" the word "Bescheid" is taken for a part of the name. The model loses some context, no data leaves.
+**Known values are found again:** what was recognised once is replaced everywhere in the same mapping: in all messages of a model call, also in earlier ones, in tool arguments and tool results, and in all items of the node "Pseudonymisieren". Values with fewer than 3 letters or 5 digits are left out.
+
+**Follow-up of names** (option, on by default): once "Frau Sabine Brenner" is recognised, "Sabine", "Brenner" and "Brenners" are replaced elsewhere too. Everyday words next to a name ("Bescheid", "Bitte", "Rechnung") are left out, and names such as "Klein" or "Lang" are not followed up in lower case. Other words can still be taken for a name; the model loses some context then, no data leaves.
 
 If matches overlap, the longest one wins. Tokens already in the text are not replaced again.
 
-## Known gaps (0.2.1)
+## Limits of recognition
 
-In these cases **plain text** reaches the model:
+In these cases **plain text** can still reach the model:
 
-- **Recognised values are not found again everywhere:** if "Frau Sabine Brenner" is replaced in one message, "Sabine Brenner" without salutation stays in other messages, tool arguments and tool results.
-- **Field name rules in the node "Pseudonymisieren"** work only for JSON or XML inside a text, not for normal item fields such as `firstName` or `city`.
-- **Numbers** in JSON such as `"zipCode": 12345` are not replaced, nor is JSON with escaped quotes.
-- **Spellings:** "Stuttgarter Straße 12", "Überlinger Weg 3", "(030) 23125-045", "+49 (30) 23125045", "Frau von Stein" and names with characters such as é or Ş are not or only partly recognised.
-- **Names without salutation**, for example in signatures, are found by the dictionary only.
+- **Names without salutation**, signature or known field, for example "Sabine Brenner called" or "Hallo Sabine", unless the name is recognised elsewhere or is in the dictionary. The dictionary with your master data is the most reliable rule.
+- **Companies** are recognised by the dictionary and field names only.
+- **Fields whose name is not in the list**, for example `customer.name`. Lists of values and exponents such as `1.5e3` in JSON inside a text are not covered by the field name rules either.
+- **Addresses** without a usual ending ("Am Markt 5"), towns without postcode, and other spellings of a value already known.
+- **File contents** (binary data, images, PDF) are not read.
 
-Putting values back can also break JSON in an answer if the plain text contains quotes or the model drops the token delimiters.
+The rules prefer replacing too much: long numbers with leading zeros can be taken for phone numbers, and "Ring 3" for a street.
+
+**Existing workflows:** if you changed the selection under "Erkennung" or the field name list, the workflow keeps your selection. Switch on "Name unter der Grußformel" there yourself.
 
 ## Mapping (where the plain text is kept)
 
@@ -92,6 +97,7 @@ This does **not** work with sub-workflows (own execution ID), Wait nodes or a re
 
 ## Checks when putting values back
 
+- In JSON, also in a code block, values are escaped, so the JSON stays valid. Numbers replaced by field name (for example a postcode) come back as text.
 - Tokens are also recognised if the model drops the delimiters, writes them as `[…]` or `"…"`, or in lower case.
 - **Unknown tokens** (known type, unknown suffix) are invented or damaged. Depending on the setting this is an error (default), a warning in `_pseudonymizer.unknown`, or ignored.
 - Normal text such as `my_value` is never treated as a token.

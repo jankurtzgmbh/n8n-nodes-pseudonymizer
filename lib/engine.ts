@@ -3,6 +3,7 @@ import {
 	DictionaryEntry,
 	RegexDetector,
 	Span,
+	nameVariants,
 	runDictionary,
 	runRegexDetector,
 } from './detectors';
@@ -42,6 +43,12 @@ function normalizeValue(v: string, type = ''): string {
 	return type === 'EMAIL' ? collapsed.toLowerCase() : collapsed;
 }
 
+/** Very short values ("-", "Au", "12") would hit unrelated text. */
+function isDistinctive(value: string): boolean {
+	const v = value.trim();
+	return /\p{L}/u.test(v) ? v.length >= 3 : v.replace(/\D/g, '').length >= 5;
+}
+
 /**
  * Eine Session = eine Zuordnungstabelle. Innerhalb der Session bekommt
  * derselbe Wert immer dasselbe Kürzel (auch über mehrere Items hinweg).
@@ -68,6 +75,23 @@ export class Session {
 
 	get size(): number {
 		return this.forward.size;
+	}
+
+	private known?: { size: number; names: boolean; entries: DictionaryEntry[] };
+
+	/** Values that already have a token, to be found again wherever they occur. */
+	knownValues(names: boolean): DictionaryEntry[] {
+		if (this.known?.size === this.size && this.known.names === names) return this.known.entries;
+		const entries: DictionaryEntry[] = [];
+		for (const { type, value } of this.forward.values()) {
+			if (type === 'PERSON') {
+				if (names) entries.push(...nameVariants(value).map((v) => ({ value: v, type })));
+			} else if (isDistinctive(value)) {
+				entries.push({ value, type });
+			}
+		}
+		this.known = { size: this.size, names, entries };
+		return entries;
 	}
 
 	get types(): Set<string> {
@@ -127,6 +151,8 @@ export interface PseudonymizeOptions {
 	dictionary: DictionaryEntry[];
 	/** Namen, die über Anrede erkannt wurden, im ganzen Text nachziehen */
 	learnNames: boolean;
+	/** field name (lower case) -> type, for item fields and tool arguments */
+	keyFields?: Map<string, string>;
 }
 
 export const DEFAULT_PSEUDONYMIZE_OPTIONS: PseudonymizeOptions = {
@@ -173,6 +199,57 @@ function existingTokenSpans(text: string, session: Session): Span[] {
 	return out;
 }
 
+function detect(text: string, session: Session, opts: PseudonymizeOptions, known: DictionaryEntry[]): Span[] {
+	const spans: Span[] = [...existingTokenSpans(text, session), ...runDictionary(text, opts.dictionary, 0)];
+	opts.detectors.forEach((d, i) => spans.push(...runRegexDetector(text, d, 10 + i)));
+	spans.push(...runDictionary(text, known, 1000, true)); // known values last
+	return resolveSpans(spans);
+}
+
+/**
+ * Registers everything recognisable in a text without changing it. Run over all texts that go out together
+ * first, so that a value recognised in the last one is hidden in the first one as well.
+ */
+export function learnFromText(text: string, session: Session, opts: PseudonymizeOptions): void {
+	if (!text) return;
+	for (const s of detect(text, session, opts, [])) {
+		if (s.type !== '__TOKEN__') session.tokenFor(s.type, s.value ?? text.slice(s.start, s.end));
+	}
+}
+
+/** Longer values are a text (a field "mail" with the whole mail), not a single value. */
+const MAX_FIELD_LENGTH = 200;
+
+/**
+ * Value of a field whose name says what it holds: replaced as a whole, whatever it looks like.
+ * Tokens that are already in it stay. Returns undefined if the field has no rule.
+ */
+export function pseudonymizeField(
+	key: string | undefined,
+	value: string | number,
+	session: Session,
+	opts: PseudonymizeOptions,
+): PseudonymizeResult | undefined {
+	const type = key === undefined ? undefined : opts.keyFields?.get(key.toLowerCase());
+	const text = String(value);
+	if (!type || !text.trim() || text.length > MAX_FIELD_LENGTH) return undefined;
+	let out = '';
+	let cursor = 0;
+	let replacements = 0;
+	const replaceRest = (part: string): string => {
+		if (!/[\p{L}\p{N}]/u.test(part)) return part;
+		replacements++;
+		const [, before, core, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(part)!;
+		return before + session.tokenFor(type, core) + after;
+	};
+	for (const s of existingTokenSpans(text, session)) {
+		out += replaceRest(text.slice(cursor, s.start)) + text.slice(s.start, s.end);
+		cursor = s.end;
+	}
+	out += replaceRest(text.slice(cursor));
+	return { text: out, replacements, byType: replacements ? { [type]: replacements } : {} };
+}
+
 export function pseudonymizeText(
 	text: string,
 	session: Session,
@@ -180,26 +257,8 @@ export function pseudonymizeText(
 ): PseudonymizeResult {
 	if (!text) return { text, replacements: 0, byType: {} };
 
-	const collect = (learned: DictionaryEntry[]): Span[] => {
-		const spans: Span[] = [...existingTokenSpans(text, session), ...runDictionary(text, opts.dictionary, 0)];
-		opts.detectors.forEach((d, i) => spans.push(...runRegexDetector(text, d, 10 + i)));
-		spans.push(...runDictionary(text, learned, 1000)); // gelernte Namen zuletzt
-		return resolveSpans(spans);
-	};
-
-	let spans = collect([]);
-
-	if (opts.learnNames) {
-		const learned: DictionaryEntry[] = [];
-		for (const s of spans) {
-			if (s.type !== 'PERSON') continue;
-			const full = text.slice(s.start, s.end);
-			learned.push({ value: full, type: 'PERSON' });
-			// Einzelteile (Vor-/Nachname) ebenfalls nachziehen
-			for (const part of full.split(/\s+/)) if (part.length >= 3) learned.push({ value: part, type: 'PERSON' });
-		}
-		if (learned.length) spans = collect(learned);
-	}
+	learnFromText(text, session, opts);
+	const spans = detect(text, session, opts, session.knownValues(opts.learnNames));
 
 	let out = '';
 	let cursor = 0;
@@ -210,7 +269,8 @@ export function pseudonymizeText(
 		if (s.type === '__TOKEN__') {
 			out += text.slice(s.start, s.end);
 		} else {
-			out += session.tokenFor(s.type, s.value ?? text.slice(s.start, s.end));
+			const quote = s.quote ?? '';
+			out += quote + session.tokenFor(s.type, s.value ?? text.slice(s.start, s.end)) + quote;
 			byType[s.type] = (byType[s.type] ?? 0) + 1;
 			replacements++;
 		}
@@ -229,24 +289,50 @@ export interface RestoreResult {
 	unknown: string[];
 }
 
+const isJson = (text: string): boolean => {
+	if (!/^\s*[[{]/.test(text)) return false;
+	try {
+		JSON.parse(text);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 export function restoreText(text: string, session: Session): RestoreResult {
 	if (!text) return { text, restored: 0, unknown: [] };
 	const knownTypes = session.types;
 	const unknown: string[] = [];
 	let restored = 0;
 	const re = buildTokenRegex(session.delimiters);
-	const out = text.replace(re, (match, type: string, suffix: string) => {
-		const core = `${type.toUpperCase()}_${suffix.toUpperCase()}`;
-		const entry = session.lookup(core);
-		if (entry) {
-			restored++;
-			return entry.value;
-		}
-		// Nur als "unbekannt" melden, wenn der Typ zu uns gehört — sonst ist es
-		// normaler Text wie "snake_cases".
-		if (knownTypes.has(type.toUpperCase())) unknown.push(match);
-		return match;
-	});
+
+	const restorePart = (part: string): string => {
+		const json = isJson(part);
+		return part.replace(re, (match, type: string, suffix: string) => {
+			const core = `${type.toUpperCase()}_${suffix.toUpperCase()}`;
+			const entry = session.lookup(core);
+			if (entry) {
+				restored++;
+				if (!json) return entry.value;
+				// In JSON the value has to be escaped, and quotes belong to the JSON, not to the token.
+				const [open, close] = [match.startsWith('"') ? '"' : '', match.endsWith('"') ? '"' : ''];
+				return open + JSON.stringify(entry.value).slice(1, -1) + close;
+			}
+			// Nur als "unbekannt" melden, wenn der Typ zu uns gehört — sonst ist es
+			// normaler Text wie "snake_cases".
+			if (knownTypes.has(type.toUpperCase())) unknown.push(match);
+			return match;
+		});
+	};
+
+	// Models often wrap JSON in a code block with text around it: treat block and text separately.
+	const out = text
+		.split(/(```[^\n`]*\n[\s\S]*?```)/)
+		.map((part) => {
+			const block = /^(```[^\n`]*\n)([\s\S]*?)(```)$/.exec(part);
+			return block ? block[1] + restorePart(block[2]) + block[3] : restorePart(part);
+		})
+		.join('');
 	return { text: out, restored, unknown };
 }
 
