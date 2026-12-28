@@ -31,12 +31,12 @@ export interface MappingEntry {
 	value: string;
 }
 
-/** Serialisierbare Zuordnung Kürzel-Kern -> Klartext */
+/** Mapping of token core to plain text, can be serialised */
 export type MappingSnapshot = Record<string, MappingEntry>;
 
 /**
- * Schlüssel für "gleicher Wert". Groß-/Kleinschreibung zählt (sonst ginge sie beim
- * Zurückersetzen verloren) — außer bei E-Mail-Adressen, die sind case-insensitiv.
+ * Key for "same value". Case counts (it would be lost when putting values back otherwise),
+ * except for e-mail addresses, which are case-insensitive.
  */
 function normalizeValue(v: string, type = ''): string {
 	const collapsed = v.replace(/\s+/g, ' ').trim();
@@ -50,8 +50,8 @@ function isDistinctive(value: string): boolean {
 }
 
 /**
- * Eine Session = eine Zuordnungstabelle. Innerhalb der Session bekommt
- * derselbe Wert immer dasselbe Kürzel (auch über mehrere Items hinweg).
+ * One session is one mapping. Within the session the same value always
+ * gets the same token, also across items.
  */
 export class Session {
 	readonly mode: TokenMode;
@@ -67,7 +67,7 @@ export class Session {
 		this.delimiters = opts.delimiters ?? DEFAULT_DELIMITERS;
 		if (opts.mode === 'hmac') {
 			if (!opts.secret || opts.secret.length < 16) {
-				throw new Error('Feste Kürzel (HMAC) brauchen ein Secret mit mindestens 16 Zeichen');
+				throw new Error('Fixed tokens (HMAC) need a secret with at least 16 characters');
 			}
 			this.secret = opts.secret;
 		}
@@ -98,7 +98,7 @@ export class Session {
 		return new Set([...this.forward.values()].map((e) => e.type));
 	}
 
-	/** Liefert das (ggf. neue) Kürzel inkl. Begrenzer für einen Wert. */
+	/** Returns the token for a value, with delimiters. Creates it if there is none yet. */
 	tokenFor(rawType: string, value: string): string {
 		const type = normalizeType(rawType);
 		const key = `${type}\u0000${normalizeValue(value, type)}`;
@@ -119,7 +119,7 @@ export class Session {
 			const core = tokenCore(type, suffix);
 			if (!this.forward.has(core)) return core;
 		}
-		throw new Error('Konnte kein eindeutiges Kürzel erzeugen');
+		throw new Error('Could not create a unique token');
 	}
 
 	lookup(core: string): MappingEntry | undefined {
@@ -149,7 +149,7 @@ export class Session {
 export interface PseudonymizeOptions {
 	detectors: RegexDetector[];
 	dictionary: DictionaryEntry[];
-	/** Namen, die über Anrede erkannt wurden, im ganzen Text nachziehen */
+	/** Replace names recognised by a salutation in the whole text */
 	learnNames: boolean;
 	/** field name (lower case) -> type, for item fields and tool arguments */
 	keyFields?: Map<string, string>;
@@ -168,8 +168,8 @@ export interface PseudonymizeResult {
 }
 
 /**
- * Überlappungen auflösen: bestehende Kürzel zuerst, dann längster Treffer
- * (eine E-Mail schlägt den Namen darin), dann Priorität, dann früher.
+ * Resolves overlaps: existing tokens first, then the longest match
+ * (an e-mail address wins over the name in it), then priority, then the earlier one.
  */
 function resolveSpans(spans: Span[]): Span[] {
 	const sorted = [...spans].sort(
@@ -187,7 +187,7 @@ function resolveSpans(spans: Span[]): Span[] {
 	return taken.sort((a, b) => a.start - b.start);
 }
 
-/** Bereiche, die bereits Kürzel sind, nicht erneut anfassen (idempotent). */
+/** Parts that are tokens already must not be touched again (idempotent). */
 function existingTokenSpans(text: string, session: Session): Span[] {
 	const re = buildTokenRegex(session.delimiters);
 	const out: Span[] = [];
@@ -285,7 +285,7 @@ export function pseudonymizeText(
 export interface RestoreResult {
 	text: string;
 	restored: number;
-	/** Kürzel im Output, die nicht in der Zuordnung stehen (Halluzination/Verfälschung) */
+	/** Tokens in the output that are not in the mapping (invented or damaged) */
 	unknown: string[];
 }
 
@@ -318,8 +318,8 @@ export function restoreText(text: string, session: Session): RestoreResult {
 				const [open, close] = [match.startsWith('"') ? '"' : '', match.endsWith('"') ? '"' : ''];
 				return open + JSON.stringify(entry.value).slice(1, -1) + close;
 			}
-			// Nur als "unbekannt" melden, wenn der Typ zu uns gehört — sonst ist es
-			// normaler Text wie "snake_cases".
+			// Report it as unknown only if the type is one of ours, otherwise it is
+			// normal text such as "snake_cases".
 			if (knownTypes.has(type.toUpperCase())) unknown.push(match);
 			return match;
 		});
@@ -336,7 +336,7 @@ export function restoreText(text: string, session: Session): RestoreResult {
 	return { text: out, restored, unknown };
 }
 
-/** Alle Kürzel, die in einem Text vorkommen (Kern-Form). */
+/** All tokens that occur in a text (core form). */
 export function tokensIn(text: string, session: Session): Set<string> {
 	const found = new Set<string>();
 	for (const m of text.matchAll(buildTokenRegex(session.delimiters))) {

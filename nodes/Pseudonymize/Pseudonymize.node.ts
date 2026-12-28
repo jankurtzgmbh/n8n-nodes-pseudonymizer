@@ -1,96 +1,176 @@
 import {
 	NodeConnectionTypes,
 	NodeOperationError,
-	type IDataObject,
 	type IExecuteFunctions,
 	type INodeExecutionData,
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 
-import { learnFromText, pseudonymizeField, pseudonymizeText, type TokenMode } from '../../lib/engine';
-import { applyToItem, parseFieldList } from '../../lib/fields';
-import { buildPseudonymizeOptions, detectionProperties, sessionDelimiters, tokenModeProperty } from '../../lib/params';
-import { getOrCreateSession, vaultKey } from '../../lib/vault';
+import { pseudonymizerSecretTest } from '../../lib/credentialTest';
+import {
+	delimiterOptions,
+	detectionProperties,
+	followUpNamesOption,
+	forOperation,
+	mappingLifetimeOption,
+	tokenModeProperty,
+} from '../../lib/params';
+import { pseudonymizeItems } from './pseudonymize.operation';
+import { reidentifyItems } from './reidentify.operation';
 
+/**
+ * The internal name and the default operation are those of the former node "Pseudonymisieren",
+ * so that its saved workflows keep working. Changing either of them breaks them.
+ */
 export class Pseudonymize implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Pseudonymisieren',
+		displayName: 'Pseudonymizer',
 		name: 'pseudonymize',
-		icon: 'file:Pseudonymize.svg',
+		icon: { light: 'file:Pseudonymize.svg', dark: 'file:Pseudonymize.dark.svg' },
 		group: ['transform'],
 		version: 1,
-		subtitle: '={{$parameter["tokenMode"] === "hmac" ? "feste Kürzel" : "zufällige Kürzel"}}',
-		description: 'Ersetzt personenbezogene Daten durch Kürzel wie «PERSON_K7Q2M», bevor sie an eine KI gehen',
-		defaults: { name: 'Pseudonymisieren' },
+		subtitle: '={{ $parameter["operation"] === "reidentify" ? "re-identify" : "pseudonymize" }}',
+		description: 'Replace personal data with tokens before it goes to an AI model, and put it back afterwards',
+		defaults: { name: 'Pseudonymizer' },
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: 'pseudonymizerSecretApi',
 				required: true,
-				displayOptions: { show: { tokenMode: ['hmac'] } },
+				testedBy: 'pseudonymizerSecretTest',
+				displayOptions: { show: { operation: ['pseudonymize'], tokenMode: ['hmac'] } },
 			},
 		],
 		properties: [
-			tokenModeProperty,
 			{
-				displayName: 'Felder',
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				noDataExpression: true,
+				options: [
+					{
+						name: 'Pseudonymize',
+						value: 'pseudonymize',
+						description: 'Replace personal data with tokens such as «PERSON_K7Q2M»',
+						action: 'Pseudonymize personal data',
+					},
+					{
+						name: 'Re-Identify',
+						value: 'reidentify',
+						description: 'Put the real values back in place of the tokens',
+						action: 'Re identify tokens',
+					},
+				],
+				default: 'pseudonymize',
+			},
+			...forOperation('pseudonymize', [tokenModeProperty]),
+			{
+				displayName: 'Fields',
 				name: 'fields',
 				type: 'string',
 				default: '',
-				placeholder: 'z.B. text, body.html, kunde.name',
-				description: 'Kommagetrennte Feldpfade. Leer = alle Werte im Item.',
+				placeholder: 'e.g. text, body.html, customer.name',
+				description: 'Comma-separated field paths. Leave empty for all values of the item.',
 			},
-			...detectionProperties,
+
+			// Pseudonymize
+			...forOperation('pseudonymize', detectionProperties),
 			{
-				displayName: 'Optionen',
+				displayName: 'Options',
 				name: 'options',
 				type: 'collection',
-				placeholder: 'Option hinzufügen',
+				placeholder: 'Add option',
 				default: {},
+				displayOptions: { show: { operation: ['pseudonymize'] } },
 				options: [
+					...delimiterOptions,
+					followUpNamesOption,
+					{
+						displayName: 'Include Mapping in Item (Plain Text!)',
+						name: 'includeMapping',
+						type: 'boolean',
+						default: false,
+						description:
+							'Whether to output the mapping in _pseudonymizer.mapping. Needed for sub-workflows, Wait nodes or queue mode. The plain text is then part of the execution logs.',
+					},
+					mappingLifetimeOption,
 					{
 						displayName: 'Scope',
 						name: 'scope',
 						type: 'string',
 						default: 'default',
-						description: 'Getrennte Zuordnungen innerhalb einer Ausführung (z.B. pro Zweig)',
+						description: 'Keeps mappings apart within one execution, for example one per branch',
+					},
+				],
+			},
+
+			// Re-Identify
+			{
+				displayName: 'Mapping From',
+				name: 'mappingSource',
+				type: 'options',
+				required: true,
+				options: [
+					{
+						name: 'Memory (Same Execution)',
+						value: 'vault',
+						description: 'Use the mapping that the operation "Pseudonymize" created in this execution',
 					},
 					{
-						displayName: 'Lebensdauer der Zuordnung (Minuten)',
-						name: 'ttlMinutes',
-						type: 'number',
-						default: 60,
-						typeOptions: { minValue: 1 },
+						name: 'Expression / Item Field',
+						value: 'expression',
+						description: 'For sub-workflows, Wait nodes and queue mode. Needs the option "Include Mapping in Item".',
 					},
+				],
+				default: 'vault',
+				displayOptions: { show: { operation: ['reidentify'] } },
+			},
+			{
+				displayName: 'Mapping',
+				name: 'mappingJson',
+				type: 'json',
+				required: true,
+				default: "={{ $('Pseudonymizer').item.json._pseudonymizer.mapping }}",
+				description: 'Mapping from the output of the node that pseudonymized the data. Adjust the node name if needed.',
+				displayOptions: { show: { operation: ['reidentify'], mappingSource: ['expression'] } },
+			},
+			{
+				displayName: 'On Unknown Tokens',
+				name: 'onUnknown',
+				type: 'options',
+				required: true,
+				options: [
+					{ name: 'Error (Stop Execution)', value: 'error' },
+					{ name: 'Ignore', value: 'ignore' },
+					{ name: 'Warn (in _pseudonymizer.unknown)', value: 'warn' },
+				],
+				default: 'error',
+				description: 'Unknown tokens are a sign that the AI model damaged or invented a reference',
+				displayOptions: { show: { operation: ['reidentify'] } },
+			},
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				placeholder: 'Add option',
+				default: {},
+				displayOptions: { show: { operation: ['reidentify'] } },
+				options: [
 					{
-						displayName: 'Namen aus Anrede nachziehen',
-						name: 'learnNames',
+						displayName: 'Delete Mapping Afterwards',
+						name: 'deleteAfter',
 						type: 'boolean',
 						default: true,
-						description:
-							'Whether "Herr Müller" dazu führt, dass "Müller" auch an anderen Stellen ersetzt wird',
+						description: 'Whether to remove the mapping from memory after this node',
 					},
 					{
-						displayName: 'Zuordnung im Item mitführen (Klartext!)',
-						name: 'includeMapping',
-						type: 'boolean',
-						default: false,
-						description:
-							'Whether die Zuordnung unter _pseudonymizer.mapping ausgegeben wird — nötig für Sub-Workflows, Wait-Nodes oder Queue-Mode. Landet dann in den Execution-Logs.',
-					},
-					{
-						displayName: 'Begrenzer links',
-						name: 'delimiterOpen',
+						displayName: 'Scope',
+						name: 'scope',
 						type: 'string',
-						default: '«',
-					},
-					{
-						displayName: 'Begrenzer rechts',
-						name: 'delimiterClose',
-						type: 'string',
-						default: '»',
+						default: 'default',
+						description: 'Same scope as in the operation "Pseudonymize"',
 					},
 				],
 			},
@@ -98,83 +178,18 @@ export class Pseudonymize implements INodeType {
 		usableAsTool: true,
 	};
 
+	methods = { credentialTest: { pseudonymizerSecretTest } };
+
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-		const items = this.getInputData();
-		const out: INodeExecutionData[] = [];
-
-		const tokenMode = this.getNodeParameter('tokenMode', 0) as TokenMode;
-		const options = this.getNodeParameter('options', 0, {}) as IDataObject;
-		const scope = (options.scope as string) || 'default';
-		const delimiters = sessionDelimiters(options);
-
-		let secret: string | undefined;
-		if (tokenMode === 'hmac') {
-			const creds = await this.getCredentials('pseudonymizerSecretApi');
-			secret = creds.secret as string;
+		const operation = this.getNodeParameter('operation', 0) as string;
+		switch (operation) {
+			case 'pseudonymize':
+				return [await pseudonymizeItems.call(this)];
+			case 'reidentify':
+				return [await reidentifyItems.call(this)];
+			default:
+				// never pass items on unchanged: they could hold plain text
+				throw new NodeOperationError(this.getNode(), `Unknown operation: "${operation}"`);
 		}
-
-		const key = vaultKey(this.getExecutionId(), scope);
-		let session;
-		try {
-			session = getOrCreateSession(key, { mode: tokenMode, secret, delimiters }, (options.ttlMinutes as number) ?? 60);
-		} catch (e) {
-			throw new NodeOperationError(this.getNode(), (e as Error).message);
-		}
-
-		const settingsFor = (i: number) => ({
-			fields: parseFieldList(this.getNodeParameter('fields', i, '') as string),
-			pseudoOpts: buildPseudonymizeOptions(
-				(name, idx, fb) => this.getNodeParameter(name, idx, fb as never),
-				i,
-				options.learnNames !== false,
-			),
-		});
-
-		// First pass over all items: a name recognised in the last item is then hidden in the first one as well.
-		const settings: Array<ReturnType<typeof settingsFor> | undefined> = [];
-		for (let i = 0; i < items.length; i++) {
-			try {
-				const { fields, pseudoOpts } = (settings[i] = settingsFor(i));
-				applyToItem(items[i].json, fields, (value, key) => {
-					if (!pseudonymizeField(key, value, session, pseudoOpts)) learnFromText(typeof value === 'string' ? value : '', session, pseudoOpts);
-					return value;
-				});
-			} catch {
-				settings[i] = undefined; // reported in the second pass, with the error handling of the node
-			}
-		}
-
-		for (let i = 0; i < items.length; i++) {
-			try {
-				const { fields, pseudoOpts } = settings[i] ?? settingsFor(i);
-
-				const stats: Record<string, number> = {};
-				let total = 0;
-				const json = applyToItem(items[i].json, fields, (value, key) => {
-					const field = pseudonymizeField(key, value, session, pseudoOpts);
-					if (!field && typeof value !== 'string') return value;
-					const r = field ?? pseudonymizeText(String(value), session, pseudoOpts);
-					total += r.replacements;
-					for (const [t, c] of Object.entries(r.byType)) stats[t] = (stats[t] ?? 0) + c;
-					return r.text;
-				});
-
-				const meta: IDataObject = { scope, mode: tokenMode, replacements: total, byType: stats };
-				if (options.includeMapping) {
-					meta.mapping = { mode: tokenMode, delimiters, entries: session.toJSON() } as unknown as IDataObject;
-				}
-				json._pseudonymizer = meta;
-
-				out.push({ json, pairedItem: { item: i } });
-			} catch (error) {
-				if (this.continueOnFail()) {
-					out.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
-					continue;
-				}
-				throw new NodeOperationError(this.getNode(), error as Error, { itemIndex: i });
-			}
-		}
-
-		return [out];
 	}
 }

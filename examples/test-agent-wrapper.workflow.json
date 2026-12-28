@@ -1,5 +1,5 @@
 {
-  "name": "Test: Pseudonymizer-Hülle mit AI Agent",
+  "name": "Test: Pseudonymizer Chat Model with AI Agent",
   "nodes": [
     {
       "parameters": {},
@@ -18,7 +18,7 @@
           "assignments": [
             {
               "id": "a1",
-              "name": "frage",
+              "name": "question",
               "value": "Frau Sabine Brenner von der Gartenlust GmbH hat angerufen (Rückruf unter 0171 2345678) und fragt nach ihrer offenen Rechnung. Such den Kunden im ERP und formuliere eine kurze, freundliche Antwort-Mail an sie mit Rechnungsnummer, Betrag und unserer Bankverbindung aus dem ERP.",
               "type": "string"
             }
@@ -27,7 +27,7 @@
         "options": {}
       },
       "id": "2",
-      "name": "Anfrage",
+      "name": "Request",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
@@ -38,7 +38,7 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ $json.frage }}",
+        "text": "={{ $json.question }}",
         "options": {
           "systemMessage": "Du bist Assistent im Vertriebsinnendienst der Dummy GmbH & Co. KG. Nutze das Tool kunde_suchen für Kundendaten."
         }
@@ -58,7 +58,7 @@
         "options": {}
       },
       "id": "4",
-      "name": "Pseudonymizer",
+      "name": "Pseudonymizer Chat Model",
       "type": "n8n-nodes-pseudonymizer.pseudonymizerChatModel",
       "typeVersion": 1,
       "position": [
@@ -88,10 +88,10 @@
       "parameters": {
         "name": "kunde_suchen",
         "description": "Sucht einen Kunden im ERP anhand Firmenname oder Kundennummer. Eingabe: Firmenname oder Kundennummer.",
-        "jsCode": "// Simuliertes ERP: Kundensuche. Bekommt dank der Hülle den KLARTEXT-Namen.\nconst kunden = [{\n  customerNumber: '51234',\n  companyName: 'Gartenlust GmbH',\n  contactPerson: 'Sabine Brenner',\n  street: 'Musterstraße 13',\n  zipCode: '12345',\n  city: 'Musterstadt',\n  email: 's.brenner@gartenlust.example',\n  iban: 'DE89 3704 0044 0532 0130 00',\n  offeneRechnung: '100-AR001005',\n  betragEUR: 1240.50,\n  faelligSeit: '2026-10-15'\n}];\nconst q = String(query).toLowerCase();\nconst k = kunden.find(k => q.includes(k.companyName.toLowerCase()) || q.includes(k.customerNumber));\nreturn k ? JSON.stringify(k) : 'Kein Kunde gefunden für: ' + query;"
+        "jsCode": "// Simulated ERP system: customer search. Thanks to the wrapper it gets the PLAIN TEXT name.\nconst kunden = [{\n  customerNumber: '51234',\n  companyName: 'Gartenlust GmbH',\n  contactPerson: 'Sabine Brenner',\n  street: 'Musterstraße 13',\n  zipCode: '12345',\n  city: 'Musterstadt',\n  email: 's.brenner@gartenlust.example',\n  iban: 'DE89 3704 0044 0532 0130 00',\n  offeneRechnung: '100-AR001005',\n  betragEUR: 1240.50,\n  faelligSeit: '2026-10-15'\n}];\nconst q = String(query).toLowerCase();\nconst k = kunden.find(k => q.includes(k.companyName.toLowerCase()) || q.includes(k.customerNumber));\nreturn k ? JSON.stringify(k) : 'Kein Kunde gefunden für: ' + query;"
       },
       "id": "6",
-      "name": "ERP: Kunde suchen",
+      "name": "ERP: Find Customer",
       "type": "@n8n/n8n-nodes-langchain.toolCode",
       "typeVersion": 1.1,
       "position": [
@@ -105,14 +105,14 @@
       "main": [
         [
           {
-            "node": "Anfrage",
+            "node": "Request",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Anfrage": {
+    "Request": {
       "main": [
         [
           {
@@ -127,14 +127,14 @@
       "ai_languageModel": [
         [
           {
-            "node": "Pseudonymizer",
+            "node": "Pseudonymizer Chat Model",
             "type": "ai_languageModel",
             "index": 0
           }
         ]
       ]
     },
-    "Pseudonymizer": {
+    "Pseudonymizer Chat Model": {
       "ai_languageModel": [
         [
           {
@@ -145,7 +145,7 @@
         ]
       ]
     },
-    "ERP: Kunde suchen": {
+    "ERP: Find Customer": {
       "ai_tool": [
         [
           {

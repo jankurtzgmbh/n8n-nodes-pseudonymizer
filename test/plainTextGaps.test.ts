@@ -10,7 +10,6 @@ import { wrapChatModel } from '../lib/chatWrapper';
 import { Session, pseudonymizeText, restoreText } from '../lib/engine';
 import { buildPseudonymizeOptions } from '../lib/params';
 import { BUILTIN_DETECTORS, DEFAULT_KEY_FIELDS } from '../lib/detectors';
-import { Depseudonymize } from '../nodes/Depseudonymize/Depseudonymize.node';
 import { Pseudonymize } from '../nodes/Pseudonymize/Pseudonymize.node';
 
 /** Node parameters as a new node has them. */
@@ -38,8 +37,8 @@ function assertHidden(out: unknown, ...words: string[]): void {
 }
 
 let executions = 0;
-async function runNode(node: Pseudonymize | Depseudonymize, json: IDataObject[], executionId: string, params: IDataObject = {}) {
-	const all: Record<string, unknown> = { ...DEFAULTS, ...params };
+async function runNode(operation: string, json: IDataObject[], executionId: string, params: IDataObject = {}) {
+	const all: Record<string, unknown> = { ...DEFAULTS, operation, ...params };
 	const context = {
 		getInputData: () => json.map((j) => ({ json: j })),
 		getNodeParameter: (name: string, _i: number, fallback?: unknown) => all[name] ?? fallback,
@@ -47,10 +46,10 @@ async function runNode(node: Pseudonymize | Depseudonymize, json: IDataObject[],
 		getNode: () => ({ name: 'test', type: 'test', typeVersion: 1 }),
 		continueOnFail: () => false,
 	};
-	const [items] = await node.execute.call(context as unknown as IExecuteFunctions);
+	const [items] = await new Pseudonymize().execute.call(context as unknown as IExecuteFunctions);
 	return items.map((i) => i.json);
 }
-const hide = (json: IDataObject[], id = `gaps-${++executions}`, params: IDataObject = {}) => runNode(new Pseudonymize(), json, id, params);
+const hide = (json: IDataObject[], id = `gaps-${++executions}`, params: IDataObject = {}) => runNode('pseudonymize', json, id, params);
 
 class RecordingModel extends BaseChatModel {
 	readonly seen: BaseMessage[] = [];
@@ -143,7 +142,7 @@ test('Node: normal item fields are replaced by field name, also nested, in lists
 	assert.deepEqual([out.itemName, out.quantity, out.fax, out.mobile], ['Lounge Sessel', 4, null, '']);
 	assert.equal((out._pseudonymizer as IDataObject).replacements, 6);
 
-	const [back] = await runNode(new Depseudonymize(), [out], id);
+	const [back] = await runNode('reidentify', [out], id);
 	delete back._pseudonymizer;
 	assert.deepEqual(back, { ...item, customer: { ...item.customer, zipCode: '12345' } }, 'numbers come back as text');
 });

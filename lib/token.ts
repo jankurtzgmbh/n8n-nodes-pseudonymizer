@@ -1,9 +1,9 @@
 import { createHmac, randomInt } from 'crypto';
 
 /**
- * Alphabet ohne verwechselbare Zeichen (kein 0/O, 1/I/L).
- * Nur Großbuchstaben + Ziffern: robust, falls die KI Groß-/Kleinschreibung ändert.
- * 32 Zeichen, 5 Stellen => ~33,5 Mio. Kombinationen pro Typ.
+ * Alphabet without characters that are easily confused (no 0/O, 1/I).
+ * Upper case and digits only: still readable if the model changes the case.
+ * 32 characters, 5 places: about 33.5 million combinations per type.
  */
 export const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const SUFFIX_LENGTH = 5;
@@ -15,7 +15,7 @@ export interface Delimiters {
 
 export const DEFAULT_DELIMITERS: Delimiters = { open: '«', close: '»' };
 
-/** Typnamen: nur A-Z und Ziffern, damit `TYP_SUFFIX` eindeutig zerlegbar bleibt. */
+/** Type names: A-Z and digits only, so that `TYPE_SUFFIX` can always be taken apart. */
 export function normalizeType(type: string): string {
 	const t = type
 		.toUpperCase()
@@ -23,7 +23,7 @@ export function normalizeType(type: string): string {
 		.replace(/Ö/g, 'OE')
 		.replace(/Ü/g, 'UE')
 		.replace(/[^A-Z0-9]/g, '');
-	if (!t || !/^[A-Z]/.test(t)) throw new Error(`Ungültiger Typname: "${type}"`);
+	if (!t || !/^[A-Z]/.test(t)) throw new Error(`Invalid type name: "${type}"`);
 	return t;
 }
 
@@ -33,7 +33,7 @@ export function randomSuffix(length = SUFFIX_LENGTH): string {
 	return s;
 }
 
-/** Fester Suffix per HMAC-SHA256 — gleicher Wert + gleiches Secret => gleiches Kürzel. */
+/** Fixed suffix by HMAC-SHA256: same value and same secret give the same token. */
 export function hmacSuffix(secret: string, type: string, normalizedValue: string, length = SUFFIX_LENGTH, salt = 0): string {
 	const digest = createHmac('sha256', secret)
 		.update(`${type}\u0000${normalizedValue}\u0000${salt}`)
@@ -47,7 +47,7 @@ export function formatToken(type: string, suffix: string, d: Delimiters = DEFAUL
 	return `${d.open}${type}_${suffix}${d.close}`;
 }
 
-/** Kern eines Kürzels ohne Begrenzer, z.B. PERSON_K7Q2M */
+/** Core of a token without delimiters, for example PERSON_K7Q2M */
 export function tokenCore(type: string, suffix: string): string {
 	return `${type}_${suffix}`;
 }
@@ -57,9 +57,9 @@ function escapeRe(s: string): string {
 }
 
 /**
- * Findet Kürzel im KI-Output. Tolerant gegenüber:
- *  - fehlenden/geänderten Begrenzern («», [], "", oder gar keine)
- *  - Kleinschreibung (wird hochgestuft)
+ * Finds tokens in the output of the model. Tolerates:
+ *  - missing or changed delimiters («», [], "" or none at all)
+ *  - lower case (is turned into upper case)
  */
 export function buildTokenRegex(d: Delimiters = DEFAULT_DELIMITERS): RegExp {
 	const chars = escapeRe(ALPHABET);

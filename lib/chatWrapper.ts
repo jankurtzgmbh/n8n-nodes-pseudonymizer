@@ -1,16 +1,16 @@
 /**
- * Hülle um ein LangChain-Chat-Modell.
+ * Wrapper around a LangChain chat model.
  *
- * Prinzip: Das Objekt wird per Object.create(inner) vom echten Modell "abgeleitet".
- * Dadurch bleiben instanceof- und Duck-Typing-Prüfungen von n8n/LangChain gültig,
- * alle Felder (Callbacks, Credentials, Parameter) werden geerbt — überschrieben
- * wird nur `generate()`, der Trichter, durch den invoke/batch/bindTools/
- * withStructuredOutput laufen. Streaming wird abgeschaltet (Fallback auf invoke),
- * weil Kürzel sonst über mehrere Chunks zerrissen werden.
+ * Principle: the object is derived from the real model with Object.create(inner).
+ * The instanceof and duck typing checks of n8n and LangChain stay valid and all
+ * fields (callbacks, credentials, parameters) are inherited. Only `generate()` is
+ * overridden, because invoke, batch, bindTools and withStructuredOutput all go
+ * through it. Streaming is switched off (falls back to invoke), because tokens
+ * could otherwise be torn apart between chunks.
  *
- * Bewusst KEIN import von @langchain/core: n8n bringt seine eigene Kopie mit,
- * eine zweite würde instanceof-Prüfungen brechen. Wo Klassen nötig sind, werden
- * sie zur Laufzeit aus n8ns eigener Installation geladen (loadCore).
+ * @langchain/core is NOT imported on purpose: n8n brings its own copy, and a second
+ * one would break instanceof checks. Where classes are needed, they are loaded from
+ * the n8n installation at run time (loadCore).
  */
 import { learnFromText, pseudonymizeField, pseudonymizeText, restoreText, type PseudonymizeOptions, type Session } from './engine';
 
@@ -24,8 +24,8 @@ interface Replacer {
 }
 
 export const TOKEN_HINT =
-	'Hinweis: Platzhalter im Format «TYP_XXXXX» (z.B. ein PERSON- oder FIRMA-Platzhalter) stehen für vertrauliche Daten wie Personen, Firmen oder Kontaktdaten. ' +
-	'Übernimm sie exakt und unverändert, auch als Argumente in Tool-Aufrufen. Erfinde keine neuen Platzhalter und versuche nicht, sie aufzulösen.';
+	'Note: placeholders in the format «TYPE_XXXXX» (for example a PERSON or FIRMA placeholder) stand for confidential data such as people, companies or contact details. ' +
+	'Copy them exactly and unchanged, also as arguments of tool calls. Do not invent new placeholders and do not try to resolve them.';
 
 export interface WrapperConfig {
 	getSession: () => Session;
@@ -35,23 +35,23 @@ export interface WrapperConfig {
 	warn: (msg: string) => void;
 }
 
-/** Lädt ein @langchain/core-Modul aus n8ns eigener Installation (Fallback: lokal, z.B. Tests). */
+/** Loads a @langchain/core module from the n8n installation (fallback: the local one, for example in tests). */
 export function loadCore(path: string): any {
 	const main = require.main;
 	if (main) {
 		try {
 			return main.require(path);
 		} catch {
-			/* weiter mit lokalem require */
+			/* go on with the local require */
 		}
 	}
 	// eslint-disable-next-line @typescript-eslint/no-require-imports
 	return require(path);
 }
 
-/** Technische Schlüssel in Nachrichten-/Content-Blöcken (nicht in Tool-Argumenten!) */
+/** Technical keys in messages and content blocks (not in tool arguments!) */
 const SKIP_KEYS = new Set(['type', 'id', 'name', 'tool_call_id', 'index', 'role', 'mime_type', 'source_type']);
-/** Unterhalb dieser Schlüssel stehen Nutzdaten (Tool-Argumente) — dort wird alles bearbeitet */
+/** Below these keys there is payload (tool arguments), where everything is processed */
 const PAYLOAD_KEYS = new Set(['args', 'input', 'arguments']);
 
 /**
@@ -73,12 +73,12 @@ function deepMap(value: unknown, r: Replacer, key?: string, payload = false): un
 	return value;
 }
 
-/** Tool-Argumente: komplett Nutzdaten */
+/** Tool arguments: payload throughout */
 function mapPayload(value: unknown, r: Replacer): unknown {
 	return deepMap(value, r, undefined, true);
 }
 
-/** JSON-String (z.B. OpenAI-Tool-Argumente) strukturiert bearbeiten, damit Escaping stimmt. */
+/** Processes a JSON string (for example OpenAI tool arguments) as a structure, so that the escaping is right. */
 function mapJsonString(raw: unknown, r: Replacer): unknown {
 	if (typeof raw !== 'string') return raw;
 	try {
@@ -97,8 +97,8 @@ export function messageType(m: AnyMsg): string {
 }
 
 /**
- * Kopiert eine Nachricht (Prototyp bleibt erhalten) und wendet den Replacer auf alle
- * inhaltlichen Felder an: content, tool_calls[].args, invalid_tool_calls,
+ * Copies a message (the prototype is kept) and applies the replacer to all fields
+ * with content: content, tool_calls[].args, invalid_tool_calls,
  * additional_kwargs.tool_calls/function_call.
  */
 export function transformMessage(m: AnyMsg, r: Replacer): AnyMsg {
@@ -139,7 +139,7 @@ export function transformMessage(m: AnyMsg, r: Replacer): AnyMsg {
 	}
 
 	Object.assign(c, changed);
-	// lc_kwargs werden bei Serialisierung/Tracing verwendet — synchron halten
+	// lc_kwargs are used for serialisation and tracing, so keep them in step
 	if (m.lc_kwargs && typeof m.lc_kwargs === 'object') {
 		const kw = { ...m.lc_kwargs };
 		for (const k of Object.keys(changed)) if (k in kw) kw[k] = changed[k];
@@ -199,19 +199,19 @@ export function restoreMessage(m: AnyMsg, session: Session, unknown: string[]): 
 function handleUnknown(unknown: string[], cfg: WrapperConfig): void {
 	if (!unknown.length) return;
 	const list = [...new Set(unknown)].join(', ');
-	if (cfg.onUnknown === 'error') throw new Error(`Unbekannte Kürzel in der Modell-Antwort: ${list}`);
-	cfg.warn(`Pseudonymizer: unbekannte Kürzel in der Modell-Antwort (unverändert gelassen): ${list}`);
+	if (cfg.onUnknown === 'error') throw new Error(`Unknown tokens in the answer of the model: ${list}`);
+	cfg.warn(`Pseudonymizer: unknown tokens in the answer of the model (left unchanged): ${list}`);
 }
 
 export function wrapChatModel<T extends object>(inner: T, cfg: WrapperConfig): T {
 	const base = inner as AnyMsg;
 	if (typeof base.generate !== 'function') {
-		throw new Error('Das angeschlossene Modell ist kein LangChain-Chat-Modell (generate() fehlt)');
+		throw new Error('The connected model is not a LangChain chat model (generate() is missing)');
 	}
 	const baseGenerate = base.generate as (...args: unknown[]) => Promise<AnyMsg>;
 	const wrapped = Object.create(inner) as AnyMsg;
 
-	// Kein Token-Streaming: Kürzel könnten über Chunks zerrissen werden.
+	// No token streaming: tokens could be torn apart between chunks.
 	wrapped.disableStreaming = true;
 	wrapped.streaming = false;
 	wrapped.__pseudonymizerWrapped = true;
@@ -234,11 +234,10 @@ export function wrapChatModel<T extends object>(inner: T, cfg: WrapperConfig): T
 	};
 
 	/**
-	 * bindTools/withStructuredOutput laufen über withConfig(). Manche Modelle
-	 * (z.B. ChatOpenAI ab @langchain/openai 1.4) liefern dort eine NEUE Instanz
-	 * aus ihren Feldern statt eines RunnableBinding auf `this` — die Hülle wäre
-	 * damit weg und das Modell bekäme Klartext. Neue Modell-Instanzen werden
-	 * deshalb ebenfalls umhüllt.
+	 * bindTools and withStructuredOutput go through withConfig(). Some models (such as
+	 * ChatOpenAI from @langchain/openai 1.4 on) return a NEW instance built from their
+	 * fields instead of a RunnableBinding on `this`. The wrapper would be lost and the
+	 * model would get plain text, so new model instances are wrapped as well.
 	 */
 	const baseWithConfig = base.withConfig as ((config: unknown) => AnyMsg) | undefined;
 	if (typeof baseWithConfig === 'function') {
@@ -257,8 +256,8 @@ export function wrapChatModel<T extends object>(inner: T, cfg: WrapperConfig): T
 	}
 
 	/**
-	 * Fallback für APIs, die _streamResponseChunks direkt aufrufen (z.B. das neue
-	 * streamEvents ohne version): Antwort komplett erzeugen, als EIN Chunk liefern.
+	 * Fallback for APIs that call _streamResponseChunks directly (such as the new
+	 * streamEvents without version): create the whole answer and return it as ONE chunk.
 	 */
 	wrapped._streamResponseChunks = async function* (messages: AnyMsg[], options?: AnyMsg) {
 		const { signal, ...rest } = options ?? {};

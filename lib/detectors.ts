@@ -1,15 +1,15 @@
 /**
- * Erkennungsstufen. Jede liefert Treffer-Spans {start, end, type}.
- * Überlappungen löst die Engine auf (Wörterbuch > längster Treffer > Reihenfolge).
+ * Recognition rules. Each one returns spans {start, end, type}.
+ * The engine resolves overlaps (longest match, then dictionary, then order).
  */
 
 export interface Span {
 	start: number;
 	end: number;
 	type: string;
-	/** niedrigere Zahl = höhere Priorität bei Überlappung */
+	/** lower number: higher priority if spans overlap */
 	priority: number;
-	/** Klartext-Wert, falls abweichend vom Textausschnitt (z.B. JSON-unescaped) */
+	/** Plain text value if it differs from the matched text (for example unescaped JSON) */
 	value?: string;
 	/** text around the token, needed where a JSON number becomes a string */
 	quote?: string;
@@ -20,10 +20,10 @@ export interface RegexDetector {
 	type: string;
 	label: string;
 	regex: RegExp;
-	/** Capture-Gruppe, die ersetzt wird (0 = ganzer Treffer) */
+	/** Capture group that is replaced (0: the whole match) */
 	group?: number;
 	validate?: (match: string) => boolean;
-	/** wandelt den Ausschnitt in den zu speichernden Klartext um */
+	/** turns the matched text into the plain text to store */
 	transform?: (match: string, all: RegExpMatchArray) => string;
 	/** next shorter candidate if validate() refuses the match, undefined = give up */
 	shorten?: (match: string) => string | undefined;
@@ -32,7 +32,7 @@ export interface RegexDetector {
 	defaultOn: boolean;
 }
 
-// ---------- Prüfsummen ----------
+// ---------- Checksums ----------
 
 export function ibanValid(raw: string): boolean {
 	const iban = raw.replace(/\s+/g, '').toUpperCase();
@@ -63,7 +63,7 @@ export function luhnValid(raw: string): boolean {
 	return sum % 10 === 0;
 }
 
-/** Steuer-IdNr.: 11 Ziffern, ISO 7064 MOD 11,10 + Ziffernverteilungs-Regel */
+/** German tax ID: 11 digits, ISO 7064 MOD 11,10 and the rule for repeated digits */
 export function steuerIdValid(raw: string): boolean {
 	const s = raw.replace(/\s+/g, '');
 	if (!/^[1-9]\d{10}$/.test(s)) return false;
@@ -86,7 +86,7 @@ function digitCount(s: string): number {
 	return s.replace(/\D/g, '').length;
 }
 
-// ---------- Regex-Detektoren (deutsch/EU-fokussiert) ----------
+// ---------- Regex detectors (made for German and EU data) ----------
 
 /** Word boundaries that know umlauts and accents (\b does not). */
 const START = '(?<![\\p{L}\\p{M}\\p{N}])';
@@ -186,14 +186,14 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'email',
 		type: 'EMAIL',
-		label: 'E-Mail-Adressen',
+		label: 'Email Addresses',
 		regex: /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}.-]+\.\p{L}{2,}/gu,
 		defaultOn: true,
 	},
 	{
 		id: 'iban',
 		type: 'IBAN',
-		label: 'IBAN (mit Prüfsumme)',
+		label: 'IBAN (With Checksum)',
 		regex: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b/g,
 		validate: ibanValid,
 		defaultOn: true,
@@ -201,14 +201,14 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'ustid',
 		type: 'USTID',
-		label: 'USt-IdNr. (DE, AT, CH, NL, FR, IT, BE, ES)',
+		label: 'VAT ID (DE, AT, CH, NL, FR, IT, BE, ES)',
 		regex: /\b(?:DE ?\d{9}|ATU ?\d{8}|CHE-?\d{3}\.?\d{3}\.?\d{3}|NL ?\d{9}B\d{2}|FR ?[A-Z0-9]{2}\d{9}|IT ?\d{11}|BE ?0?\d{9}|ES ?[A-Z0-9]\d{7}[A-Z0-9])\b/g,
 		defaultOn: true,
 	},
 	{
 		id: 'card',
 		type: 'KARTE',
-		label: 'Kreditkartennummern (Luhn)',
+		label: 'Credit Card Numbers (Luhn)',
 		regex: /\b\d(?:[ -]?\d){12,18}\b/g,
 		validate: luhnValid,
 		defaultOn: true,
@@ -216,7 +216,7 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'steuerid',
 		type: 'STEUERID',
-		label: 'Steuer-IdNr. (mit Prüfziffer)',
+		label: 'German Tax ID (With Check Digit)',
 		regex: /\b[1-9]\d{10}\b/g,
 		validate: steuerIdValid,
 		defaultOn: true,
@@ -224,7 +224,7 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'phone',
 		type: 'TELEFON',
-		label: 'Telefon-/Faxnummern',
+		label: 'Phone and Fax Numbers',
 		regex: new RegExp(`(?:${PHONE})(?![\\w.]\\d)`, 'gu'),
 		validate: (m) => digitCount(m) >= 7 && digitCount(m) <= 15,
 		// a number that follows directly must not make the whole match invalid
@@ -234,14 +234,14 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'street',
 		type: 'ADRESSE',
-		label: 'Straße + Hausnummer',
+		label: 'Street and House Number',
 		regex: new RegExp(`${START}${STREET_ADJECTIVE}(?:${STREET})${BLANK}*${HOUSE_NUMBER}(?!\\d)`, 'gu'),
 		defaultOn: true,
 	},
 	{
 		id: 'plzort',
 		type: 'ORT',
-		label: 'PLZ + Ort',
+		label: 'Postcode and Town',
 		regex: new RegExp(
 			`\\b\\d{5}\\s+(?:(?:Bad|Sankt|St\\.)${BLANK}+)?${NAME}(?:\\s(?:an der|am|im|in der|ob der|bei)\\s${NAME})?`,
 			'gu',
@@ -251,7 +251,7 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'salutation',
 		type: 'PERSON',
-		label: 'Namen nach Anrede (Herr/Frau/Dr. …)',
+		label: 'Names After a Salutation (Herr/Frau/Dr. …)',
 		regex: new RegExp(
 			`${START}(?:Herrn?|Frau|Hr\\.|Fr\\.|Dr\\.|Prof\\.)\\s+${TITLE}*(${PARTICLES}${NAME}` +
 				// up to two more names; on a new line only if it does not start an address
@@ -267,7 +267,7 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	{
 		id: 'signature',
 		type: 'PERSON',
-		label: 'Name unter der Grußformel',
+		label: 'Name Below the Closing Phrase',
 		regex: new RegExp(
 			`${START}(?:Grüßen?|Grüssen?|Gruß|Gruss|MfG|[VL]G|[Rr]egards)(?:${BLANK}+(?:aus|nach|from)${BLANK}+[\\p{L}-]+)?${BLANK}*[,.!]?${BLANK}*(?:\\r?\\n${BLANK}*){1,3}` +
 				`${TITLE}*(${PARTICLES}${NAME}(?:${BLANK}+${PARTICLES}${NAME}){0,2})(?=${BLANK}*(?:[,|(]|\\r?\\n|$))`,
@@ -279,7 +279,7 @@ export const BUILTIN_DETECTORS: RegexDetector[] = [
 	},
 ];
 
-/** Führt einen Regex-Detektor aus und liefert gültige Spans. */
+/** Runs a regex detector and returns the valid spans. */
 export function runRegexDetector(text: string, det: RegexDetector, priority: number): Span[] {
 	const spans: Span[] = [];
 	const re = new RegExp(det.regex.source, det.regex.flags.includes('d') ? det.regex.flags : det.regex.flags + 'd');
@@ -310,9 +310,9 @@ export function runRegexDetector(text: string, det: RegexDetector, priority: num
 	return spans;
 }
 
-// ---------- Feldnamen-Regeln (strukturierte Daten in JSON / XML) ----------
+// ---------- Field name rules (structured data in JSON and XML) ----------
 
-/** Typ -> Feldnamen (case-insensitiv, exakt). Bewusst ohne nacktes "name" (Artikelnamen!). */
+/** Type -> field names (case-insensitive, exact). Without a plain "name" on purpose: it would replace item names. */
 export const DEFAULT_KEY_FIELDS: Record<string, string[]> = {
 	PERSON: ['firstName', 'lastName', 'fullName', 'contactPerson', 'contactName', 'vorname', 'nachname', 'ansprechpartner'],
 	FIRMA: ['companyName', 'customerName', 'supplierName', 'firma', 'firmenname', 'kundenname', 'lieferantenname'],
@@ -329,7 +329,7 @@ export function parseKeyFields(input: unknown): Record<string, string[]> {
 	if (input == null || input === '') return {};
 	const data = typeof input === 'string' ? JSON.parse(input) : input;
 	if (!data || typeof data !== 'object' || Array.isArray(data)) {
-		throw new Error('Feldnamen-Regeln müssen ein Objekt {TYP: [Feldnamen]} sein');
+		throw new Error('Field name rules must be an object {TYPE: [field names]}');
 	}
 	const out: Record<string, string[]> = {};
 	for (const [type, keys] of Object.entries(data as Record<string, unknown>)) {
@@ -360,7 +360,7 @@ export function keyFieldTypes(map: Record<string, string[]>): Map<string, string
 	return out;
 }
 
-/** Erzeugt pro Typ einen JSON- und einen XML-Detektor für die angegebenen Feldnamen. */
+/** Creates the JSON and XML detectors of each type for the given field names. */
 export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[] {
 	const out: RegexDetector[] = [];
 	for (const [type, keys] of Object.entries(map)) {
@@ -369,7 +369,7 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 		out.push({
 			id: `key-json-${type}`,
 			type,
-			label: `JSON-Feld (${type})`,
+			label: `JSON Field (${type})`,
 			regex: new RegExp(`"(?:${alt})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)+)"`, 'gi'),
 			group: 1,
 			transform: unescapeJsonString,
@@ -378,7 +378,7 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 		out.push({
 			id: `key-json-nested-${type}`,
 			type,
-			label: `JSON-Feld im Text (${type})`,
+			label: `JSON Field in Text (${type})`,
 			regex: new RegExp(`(?<!\\\\)(\\\\+)"(?:${alt})\\1"\\s*:\\s*\\1"([\\s\\S]+?)(?<!\\\\)\\1"`, 'gi'),
 			group: 2,
 			transform: (v, m) => unescapeNested(v, m[1].length),
@@ -387,7 +387,7 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 		out.push({
 			id: `key-json-number-${type}`,
 			type,
-			label: `JSON-Zahl (${type})`,
+			label: `JSON Number (${type})`,
 			regex: new RegExp(`(?<!\\\\)(\\\\*)"(?:${alt})\\1"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)(?=\\s*[,}\\]])`, 'gi'),
 			group: 2,
 			// a token is text, so the number needs quotes to keep the JSON valid
@@ -397,7 +397,7 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 		out.push({
 			id: `key-xml-${type}`,
 			type,
-			label: `XML-Feld (${type})`,
+			label: `XML Field (${type})`,
 			regex: new RegExp(`<(?:[\\w-]+:)?(?:${alt})(?:\\s[^>]*)?>([^<]+)<`, 'gi'),
 			group: 1,
 			defaultOn: true,
@@ -406,7 +406,7 @@ export function keyFieldDetectors(map: Record<string, string[]>): RegexDetector[
 	return out;
 }
 
-// ---------- Wörterbuch (z.B. Stammdaten aus dem ERP) ----------
+// ---------- Dictionary (for example master data from the ERP system) ----------
 
 export interface DictionaryEntry {
 	value: string;
@@ -414,8 +414,8 @@ export interface DictionaryEntry {
 }
 
 /**
- * Akzeptiert:
- *  - ["Müller GmbH", "Hans Meier"]                         (Typ = defaultType)
+ * Accepts:
+ *  - ["Müller GmbH", "Hans Meier"]                         (type: defaultType)
  *  - [{ "value": "Müller GmbH", "type": "FIRMA" }, …]
  *  - { "FIRMA": ["Müller GmbH"], "PERSON": ["Hans Meier"] }
  */
@@ -436,7 +436,7 @@ export function parseDictionary(input: unknown, defaultType = 'BEGRIFF'): Dictio
 			if (Array.isArray(values)) for (const v of values) if (typeof v === 'string') out.push({ value: v, type });
 		}
 	} else {
-		throw new Error('Wörterbuch muss ein Array oder Objekt sein');
+		throw new Error('The dictionary must be an array or an object');
 	}
 	return out.filter((e) => e.value.trim().length >= 2);
 }
@@ -456,7 +456,7 @@ function matcherFor(entries: DictionaryEntry[]): Matcher {
 	if (matcher) return matcher;
 	matcher = [];
 	const sorted = [...entries].sort((a, b) => b.value.length - a.value.length);
-	// in Blöcken, damit die Regex nicht explodiert (große Stammdatenlisten)
+	// in chunks, to keep the regex small with large master data lists
 	const CHUNK = 500;
 	for (let i = 0; i < sorted.length; i += CHUNK) {
 		const chunk = sorted.slice(i, i + CHUNK);
@@ -470,7 +470,7 @@ function matcherFor(entries: DictionaryEntry[]): Matcher {
 }
 
 /**
- * Wörterbuch-Treffer, case-insensitive, an Wortgrenzen; längste Begriffe zuerst.
+ * Dictionary matches, case-insensitive, at word boundaries; longest entries first.
  * Persons are also found in the genitive ("Brenners").
  */
 export function runDictionary(text: string, entries: DictionaryEntry[], priority: number, followUp = false): Span[] {

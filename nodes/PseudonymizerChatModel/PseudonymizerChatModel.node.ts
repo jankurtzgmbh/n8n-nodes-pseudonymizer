@@ -8,21 +8,30 @@ import {
 	type SupplyData,
 } from 'n8n-workflow';
 
+import { pseudonymizerSecretTest } from '../../lib/credentialTest';
 import { wrapChatModel } from '../../lib/chatWrapper';
 import type { TokenMode } from '../../lib/engine';
-import { buildPseudonymizeOptions, detectionProperties, sessionDelimiters, tokenModeProperty } from '../../lib/params';
+import {
+	buildPseudonymizeOptions,
+	delimiterOptions,
+	detectionProperties,
+	followUpNamesOption,
+	mappingLifetimeOption,
+	sessionDelimiters,
+	tokenModeProperty,
+} from '../../lib/params';
 import { getOrCreateSession, vaultKey } from '../../lib/vault';
 
 export class PseudonymizerChatModel implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Pseudonymizer (Chat Model)',
+		displayName: 'Pseudonymizer Chat Model',
 		name: 'pseudonymizerChatModel',
-		icon: 'file:PseudonymizerChatModel.svg',
+		icon: { light: 'file:PseudonymizerChatModel.svg', dark: 'file:PseudonymizerChatModel.dark.svg' },
 		group: ['transform'],
 		version: 1,
-		description:
-			'Hülle um ein Chat-Modell: Das Modell sieht nur Kürzel, Tools und Antworten bekommen wieder Klartext',
-		defaults: { name: 'Pseudonymizer' },
+		subtitle: '={{ $parameter["tokenMode"] === "hmac" ? "fixed tokens" : "random tokens" }}',
+		description: 'Wraps a chat model: the model sees tokens only, tools and answers get the plain text back',
+		defaults: { name: 'Pseudonymizer Chat Model' },
 		codex: {
 			categories: ['AI'],
 			subcategories: { AI: ['Language Models', 'Root Nodes'] },
@@ -42,13 +51,14 @@ export class PseudonymizerChatModel implements INodeType {
 			{
 				name: 'pseudonymizerSecretApi',
 				required: true,
+				testedBy: 'pseudonymizerSecretTest',
 				displayOptions: { show: { tokenMode: ['hmac'] } },
 			},
 		],
 		properties: [
 			{
 				displayName:
-					'Zwischen AI-Node und Chat-Modell hängen. Prompts, Verlauf und Tool-Ergebnisse gehen pseudonymisiert ans Modell; Tool-Argumente und Antworten kommen mit Klartext zurück.',
+					'Connect this between the AI node and the chat model. Prompts, history and tool results go to the model pseudonymized; tool arguments and answers come back in plain text.',
 				name: 'notice',
 				type: 'notice',
 				default: '',
@@ -56,35 +66,32 @@ export class PseudonymizerChatModel implements INodeType {
 			tokenModeProperty,
 			...detectionProperties,
 			{
-				displayName: 'Optionen',
+				displayName: 'Options',
 				name: 'options',
 				type: 'collection',
-				placeholder: 'Option hinzufügen',
+				placeholder: 'Add option',
 				default: {},
 				options: [
 					{
-						displayName: 'Bei unbekannten Kürzeln',
-						name: 'onUnknown',
-						type: 'options',
-						options: [
-							{ name: 'Warnen (Log), unverändert lassen', value: 'warn' },
-							{ name: 'Fehler (Ausführung stoppen)', value: 'error' },
-						],
-						default: 'warn',
-					},
-					{
-						displayName: 'Hinweis an System-Prompt anhängen',
+						displayName: 'Add Hint to System Prompt',
 						name: 'addHint',
 						type: 'boolean',
 						default: true,
-						description: 'Whether das Modell erklärt bekommt, Kürzel unverändert zu übernehmen',
+						description: 'Whether to tell the model to keep the tokens unchanged',
 					},
+					...delimiterOptions,
+					followUpNamesOption,
+					mappingLifetimeOption,
 					{
-						displayName: 'Namen aus Anrede nachziehen',
-						name: 'learnNames',
-						type: 'boolean',
-						default: true,
-						description: 'Whether "Herr Müller" dazu führt, dass "Müller" auch an anderen Stellen ersetzt wird',
+						displayName: 'On Unknown Tokens',
+						name: 'onUnknown',
+						type: 'options',
+						options: [
+							{ name: 'Error (Stop Execution)', value: 'error' },
+							{ name: 'Warn (Log) and Leave Unchanged', value: 'warn' },
+						],
+						default: 'warn',
+						description: 'What to do if the model damaged or invented a token',
 					},
 					{
 						displayName: 'Scope',
@@ -92,27 +99,22 @@ export class PseudonymizerChatModel implements INodeType {
 						type: 'string',
 						default: 'default',
 						description:
-							'Gleicher Scope wie im Pseudonymisieren-Node = gemeinsame Zuordnung (Kürzel aus dem Hauptfluss werden erkannt und aufgelöst)',
+							'Same scope as in the node "Pseudonymizer": both share one mapping, and tokens from the main flow are recognised and resolved',
 					},
-					{
-						displayName: 'Lebensdauer der Zuordnung (Minuten)',
-						name: 'ttlMinutes',
-						type: 'number',
-						default: 60,
-						typeOptions: { minValue: 1 },
-					},
-					{ displayName: 'Begrenzer links', name: 'delimiterOpen', type: 'string', default: '«' },
-					{ displayName: 'Begrenzer rechts', name: 'delimiterClose', type: 'string', default: '»' },
 				],
 			},
 		],
+		// Not a tool: n8n would offer the wrapper to agents as a tool that does nothing.
+		usableAsTool: undefined,
 	};
+
+	methods = { credentialTest: { pseudonymizerSecretTest } };
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
 		const inner = (await this.getInputConnectionData(NodeConnectionTypes.AiLanguageModel, itemIndex)) as unknown;
 		const model = Array.isArray(inner) ? inner[0] : inner;
 		if (!model || typeof model !== 'object') {
-			throw new NodeOperationError(this.getNode(), 'Kein Chat-Modell angeschlossen');
+			throw new NodeOperationError(this.getNode(), 'No chat model connected');
 		}
 
 		const tokenMode = this.getNodeParameter('tokenMode', itemIndex) as TokenMode;
@@ -144,8 +146,8 @@ export class PseudonymizerChatModel implements INodeType {
 
 		try {
 			const wrapped = wrapChatModel(model as object, {
-				// pro Modell-Aufruf holen: verlängert die Lebensdauer, teilt die Zuordnung
-				// mit Pseudonymisieren/Re-Identifizieren derselben Ausführung
+				// get it for each model call: extends the lifetime and shares the mapping
+				// with the node "Pseudonymizer" of the same execution
 				getSession: () => {
 					try {
 						return getOrCreateSession(key, { mode: tokenMode, secret, delimiters }, ttl);

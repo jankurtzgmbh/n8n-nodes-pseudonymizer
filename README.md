@@ -6,20 +6,22 @@ n8n nodes that replace personal data with tokens before it goes to an AI model, 
 
 | Node | Kind | Purpose |
 |---|---|---|
-| **Pseudonymisieren** | Main flow | Replaces item data before an AI step |
-| **Re-Identifizieren** | Main flow | Resolves the tokens in AI answers |
-| **Pseudonymizer (Chat Model)** | Sub-node (wrapper) | Sits between AI node and model, so history and tool results are covered as well |
+| **Pseudonymizer**, operation **Pseudonymize** | Main flow | Replaces item data before an AI step |
+| **Pseudonymizer**, operation **Re-Identify** | Main flow | Resolves the tokens in AI answers |
+| **Pseudonymizer Chat Model** | Sub-node (wrapper) | Sits between AI node and model, so history and tool results are covered as well |
 
 ```
-Main flow:  [data] → Pseudonymisieren → [AI node] → Re-Identifizieren → [next]
+Main flow:  [data] → Pseudonymizer (Pseudonymize) → [AI node] → Pseudonymizer (Re-Identify) → [next]
 
-Wrapper:    AI Agent ──Chat Model── Pseudonymizer ──Chat Model── OpenAI/Anthropic/…
+Wrapper:    AI Agent ──Chat Model── Pseudonymizer Chat Model ──Chat Model── OpenAI/Anthropic/…
                └──Tools── ERP, mail, …
 ```
 
-`Frau Sabine Brenner, s.brenner@gartenlust.example, DE89 3704 …` becomes `Frau «PERSON_UNCU5», «EMAIL_2NGLZ», «IBAN_FW88R»`. The user interface and the recognition rules are made for German data.
+`Frau Sabine Brenner, s.brenner@gartenlust.example, DE89 3704 …` becomes `Frau «PERSON_UNCU5», «EMAIL_2NGLZ», «IBAN_FW88R»`. The user interface is English. The recognition rules and the token types (`FIRMA`, `TELEFON`, …) are made for German data.
 
-## Wrapper: Pseudonymizer (Chat Model)
+Updating from version 0.2? See [Update to version 0.3](#update-to-version-03).
+
+## Wrapper: Pseudonymizer Chat Model
 
 Connect it to the "Chat Model" input instead of the model, and connect the real model to the wrapper. It works with every node that has this input (AI Agent, Basic LLM Chain, Text Classifier, Information Extractor …).
 
@@ -40,7 +42,7 @@ One agent run:
 - In random mode the same customer gets a new token **per execution**. This does no harm to a chat memory, because the history is replaced again each time.
 - The wrapper node shows no input or output data in the editor; the log is at the model node.
 
-**Together with the main flow nodes:** with the same scope, all three nodes share one mapping. The wrapper resolves tokens of "Pseudonymisieren" in tool calls, and "Re-Identifizieren" resolves tokens of the wrapper.
+**Together with the main flow node:** with the same scope, both nodes share one mapping. The wrapper resolves tokens of "Pseudonymize" in tool calls, and "Re-Identify" resolves tokens of the wrapper.
 
 ## Token format
 
@@ -69,7 +71,7 @@ One agent run:
 | **Field name rules** | per field | Values of known fields are always replaced: item fields, tool arguments, JSON `"city": "…"` (also escaped, and numbers) and XML `<city>…</city>`. The list can be changed; `name` is left out on purpose, because it would replace item names |
 | Own patterns | any | Regular expression; capture group 1 is replaced if there is one |
 
-**Known values are found again:** what was recognised once is replaced everywhere in the same mapping: in all messages of a model call, also in earlier ones, in tool arguments and tool results, and in all items of the node "Pseudonymisieren". Values with fewer than 3 letters or 5 digits are left out.
+**Known values are found again:** what was recognised once is replaced everywhere in the same mapping: in all messages of a model call, also in earlier ones, in tool arguments and tool results, and in all items of the operation "Pseudonymize". Values with fewer than 3 letters or 5 digits are left out.
 
 **Follow-up of names** (option, on by default): once "Frau Sabine Brenner" is recognised, "Sabine", "Brenner" and "Brenners" are replaced elsewhere too. Everyday words next to a name ("Bescheid", "Bitte", "Rechnung") are left out, and names such as "Klein" or "Lang" are not followed up in lower case. Other words can still be taken for a name; the model loses some context then, no data leaves.
 
@@ -87,13 +89,13 @@ In these cases **plain text** can still reach the model:
 
 The rules prefer replacing too much: long numbers with leading zeros can be taken for phone numbers, and "Ring 3" for a street.
 
-**Existing workflows:** if you changed the selection under "Erkennung" or the field name list, the workflow keeps your selection. Switch on "Name unter der Grußformel" there yourself.
+**Existing workflows:** if you changed the selection under "Recognition" or the field name list, the workflow keeps your selection. Switch on "Name Below the Closing Phrase" there yourself.
 
 ## Mapping (where the plain text is kept)
 
-By default **only in the memory** of the n8n process, key `executionId:scope`, for 60 minutes. "Re-Identifizieren" deletes the mapping afterwards (option, on by default). Nothing of it is written to the n8n database.
+By default **only in the memory** of the n8n process, key `executionId:scope`, for 60 minutes. "Re-Identify" deletes the mapping afterwards (option, on by default). Nothing of it is written to the n8n database.
 
-This does **not** work with sub-workflows (own execution ID), Wait nodes or a restart of n8n, queue mode if another worker continues the execution, and a test of "Re-Identifizieren" alone in the editor. For these cases switch on "Zuordnung im Item mitführen" in the node "Pseudonymisieren" and select "Ausdruck / Item-Feld" in "Re-Identifizieren" (preset: `$('Pseudonymisieren').item.json._pseudonymizer.mapping`). The plain text is then part of the execution logs.
+This does **not** work with sub-workflows (own execution ID), Wait nodes or a restart of n8n, queue mode if another worker continues the execution, and a test of "Re-Identify" alone in the editor. For these cases switch on "Include Mapping in Item" in the operation "Pseudonymize" and select "Expression / Item Field" in "Re-Identify" (preset: `$('Pseudonymizer').item.json._pseudonymizer.mapping`; adjust the node name if yours is different). The plain text is then part of the execution logs.
 
 ## Checks when putting values back
 
@@ -102,11 +104,37 @@ This does **not** work with sub-workflows (own execution ID), Wait nodes or a re
 - **Unknown tokens** (known type, unknown suffix) are invented or damaged. Depending on the setting this is an error (default), a warning in `_pseudonymizer.unknown`, or ignored.
 - Normal text such as `my_value` is never treated as a token.
 
-Hint for your own system prompt: „Platzhalter im Format «TYP_XXXXX» sind Personen-/Firmendaten. Übernimm sie exakt und unverändert, erfinde keine neuen.“
+Hint for your own system prompt: "Placeholders in the format «TYPE_XXXXX» stand for personal and company data. Copy them exactly and unchanged, and do not invent new ones."
 
 ## Data protection
 
 This is **pseudonymisation** (Art. 4 No. 5 GDPR), not anonymisation: the data stays personal data, and recognition is not complete. The input **before** the node is still in plain text in the execution data of n8n; set retention and pruning (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`).
+
+## Update to version 0.3
+
+Version 0.3 has one main flow node with two operations instead of two nodes, and an English user interface.
+
+| Node in your workflow | What to do |
+|---|---|
+| "Pseudonymisieren" | Nothing. It opens as "Pseudonymizer" with the operation "Pseudonymize" and keeps its name and settings |
+| "Pseudonymizer (Chat Model)" | Nothing |
+| "Re-Identifizieren" | **Has to be replaced.** n8n does not know this node type any more and does not run the workflow until then |
+
+To replace "Re-Identifizieren", either add the node "Pseudonymizer", select the operation "Re-Identify", copy the settings and connect it. Or change the node in the workflow JSON (copy the node, edit the text, paste it):
+
+```diff
+-  "type": "n8n-nodes-pseudonymizer.depseudonymize",
++  "type": "n8n-nodes-pseudonymizer.pseudonymize",
+   "parameters": {
++    "operation": "reidentify",
+```
+
+All other parameters keep their names and values. Two things to check:
+
+- If the node takes the mapping from an expression, enter the expression again with the name of your node, for example `{{ $('Pseudonymisieren').item.json._pseudonymizer.mapping }}`. The preset now refers to a node called "Pseudonymizer".
+- Error messages are English now. Adjust workflows that look for the German texts.
+
+Fixed tokens (HMAC) stay the same, because token types and secret are unchanged.
 
 ## Build and try
 
@@ -122,10 +150,10 @@ npm pack
 
 Example workflows in `examples/`, with invented data:
 
-- `test-roundtrip.workflow.json`: main flow nodes, the AI is simulated by a Code node, no credentials needed
-- `test-agent-huelle.workflow.json`: AI Agent, wrapper, OpenAI and a simulated ERP tool; needs an OpenAI credential or another model
+- `test-roundtrip.workflow.json`: main flow, both operations, the AI is simulated by a Code node, no credentials needed
+- `test-agent-wrapper.workflow.json`: AI Agent, wrapper, OpenAI and a simulated ERP tool; needs an OpenAI credential or another model
 
-Further documents: [Changelog](CHANGELOG.md), [Real-data check](docs/real-data-check.md).
+Further documents: [Changelog](CHANGELOG.md), [n8n verification](docs/n8n-verification.md), [Real-data check](docs/real-data-check.md).
 
 ## Development and review
 

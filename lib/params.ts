@@ -12,21 +12,21 @@ import {
 import type { PseudonymizeOptions, TokenMode } from './engine';
 import { normalizeType } from './token';
 
-/** Gemeinsame Parameter für "Pseudonymisieren" und die Chat-Model-Hülle. */
+/** Parameters shared by the node "Pseudonymizer" and the chat model wrapper. */
 export const tokenModeProperty: INodeProperties = {
-	displayName: 'Kürzel-Modus',
+	displayName: 'Token Mode',
 	name: 'tokenMode',
 	type: 'options',
 	options: [
 		{
-			name: 'Zufällig (pro Ausführung)',
+			name: 'Random (per Execution)',
 			value: 'random',
-			description: 'Neue Kürzel bei jeder Ausführung — nicht über Läufe verknüpfbar',
+			description: 'New tokens in every execution, so that several runs cannot be linked',
 		},
 		{
-			name: 'Fest (HMAC)',
+			name: 'Fixed (HMAC)',
 			value: 'hmac',
-			description: 'Gleicher Wert = gleiches Kürzel, auch über Ausführungen hinweg (für Memory/Vektor-DB)',
+			description: 'Same value gives the same token, also across executions (for memory and vector databases)',
 		},
 	],
 	default: 'random',
@@ -34,49 +34,57 @@ export const tokenModeProperty: INodeProperties = {
 
 export const detectionProperties: INodeProperties[] = [
 	{
-		displayName: 'Erkennung',
+		displayName: 'Recognition',
 		name: 'detectors',
 		type: 'multiOptions',
 		options: BUILTIN_DETECTORS.map((d) => ({ name: d.label, value: d.id })),
 		default: BUILTIN_DETECTORS.filter((d) => d.defaultOn).map((d) => d.id),
+		description: 'What to recognise in texts. The rules are made for German data.',
 	},
 	{
-		displayName: 'Wörterbuch (Stammdaten)',
+		displayName: 'Dictionary (Master Data)',
 		name: 'dictionary',
 		type: 'json',
 		default: '',
 		placeholder: '{ "FIRMA": ["Müller GmbH"], "PERSON": ["Hans Meier"] }',
 		description:
-			'Bekannte Namen, z.B. per Ausdruck aus dem ERP: Array von Strings, Array von {value,type} oder Objekt {TYP: [Werte]}',
+			'Known names, for example from an ERP system by expression: array of strings, array of {value,type} or object {TYPE: [values]}',
 	},
 	{
-		displayName: 'Standard-Typ für Wörterbuch',
+		displayName: 'Default Type for Dictionary',
 		name: 'dictionaryDefaultType',
 		type: 'string',
 		default: 'BEGRIFF',
-		description: 'Typ für Einträge ohne eigenen Typ (A-Z, 0-9)',
+		description: 'Type of entries without a type of their own (A-Z, 0-9)',
 	},
 	{
-		displayName: 'Feldnamen-Regeln',
+		displayName: 'Field Name Rules',
 		name: 'keyFields',
 		type: 'json',
 		default: JSON.stringify(DEFAULT_KEY_FIELDS, null, 2),
 		description:
-			'Werte dieser Felder werden immer ersetzt: in Item-Feldern, Tool-Argumenten, JSON ("city": "…") und XML (<city>…</city>). Zahlen werden dabei zu Text. Leer = aus.',
+			'Values of these fields are always replaced: in item fields, tool arguments, JSON ("city": "…") and XML (<city>…</city>). Numbers become text. Leave empty to switch the rules off.',
 	},
 	{
-		displayName: 'Eigene Muster',
+		displayName: 'Own Patterns',
 		name: 'customPatterns',
 		type: 'fixedCollection',
 		typeOptions: { multipleValues: true },
 		default: {},
-		placeholder: 'Muster hinzufügen',
+		placeholder: 'Add Pattern',
 		options: [
 			{
 				name: 'pattern',
-				displayName: 'Muster',
+				displayName: 'Pattern',
 				values: [
-					{ displayName: 'Typ', name: 'type', type: 'string', default: '', placeholder: 'KUNDENNR' },
+					{
+						displayName: 'Type',
+						name: 'type',
+						type: 'string',
+						default: '',
+						placeholder: 'KUNDENNR',
+						description: 'Type shown in the token (A-Z, 0-9)',
+					},
 					{
 						displayName: 'Regex',
 						name: 'regex',
@@ -84,13 +92,41 @@ export const detectionProperties: INodeProperties[] = [
 						default: '',
 						placeholder: '\\b5\\d{4}\\b',
 						description:
-							'JavaScript-Regex ohne Slashes. Hat das Muster Capture-Gruppen, wird Gruppe 1 statt des ganzen Treffers ersetzt.',
+							'JavaScript regular expression without slashes. If it has capture groups, group 1 is replaced instead of the whole match.',
 					},
 				],
 			},
 		],
 	},
 ];
+
+/** Settings that the node "Pseudonymizer" and the chat model wrapper have in their options. */
+export const delimiterOptions: INodeProperties[] = [
+	{ displayName: 'Delimiter Left', name: 'delimiterOpen', type: 'string', default: '«', description: 'Text before each token' },
+	{ displayName: 'Delimiter Right', name: 'delimiterClose', type: 'string', default: '»', description: 'Text after each token' },
+];
+
+export const followUpNamesOption: INodeProperties = {
+	displayName: 'Follow Up Names',
+	name: 'learnNames',
+	type: 'boolean',
+	default: true,
+	description: 'Whether "Herr Müller" also makes the node replace "Müller" in other places',
+};
+
+export const mappingLifetimeOption: INodeProperties = {
+	displayName: 'Mapping Lifetime (Minutes)',
+	name: 'ttlMinutes',
+	type: 'number',
+	default: 60,
+	typeOptions: { minValue: 1 },
+	description: 'How long the mapping is kept in memory after its last use',
+};
+
+/** Limits properties to one operation of the node. */
+export function forOperation(operation: string, properties: INodeProperties[]): INodeProperties[] {
+	return properties.map((p) => ({ ...p, displayOptions: { show: { ...p.displayOptions?.show, operation: [operation] } } }));
+}
 
 type GetParam = (name: string, itemIndex: number, fallback?: unknown) => unknown;
 
@@ -105,7 +141,7 @@ export function buildPseudonymizeOptions(getParam: GetParam, i: number, learnNam
 		detectors.push({
 			id: `custom${n}`,
 			type: normalizeType((p.type as string) || 'MUSTER'),
-			label: 'Eigenes Muster',
+			label: 'Own Pattern',
 			regex: new RegExp(src, 'g'),
 			group: (new RegExp(`${src}|`).exec('')?.length ?? 1) > 1 ? 1 : 0,
 			defaultOn: true,
@@ -115,7 +151,7 @@ export function buildPseudonymizeOptions(getParam: GetParam, i: number, learnNam
 	const keyFields = parseKeyFields(getParam('keyFields', i, '') as unknown);
 	const normalizedKeyFields: Record<string, string[]> = {};
 	for (const [type, keys] of Object.entries(keyFields)) normalizedKeyFields[normalizeType(type)] = keys;
-	// Feldnamen-Regeln zuerst: sie sind präziser als die Textmuster
+	// field name rules first: they are more precise than the text patterns
 	detectors.unshift(...keyFieldDetectors(normalizedKeyFields));
 
 	const dictionary = parseDictionary(

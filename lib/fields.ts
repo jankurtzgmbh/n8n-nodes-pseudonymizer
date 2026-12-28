@@ -32,8 +32,8 @@ function setPath(obj: IDataObject, path: string, value: unknown): void {
 }
 
 /**
- * fields leer => alle Werte des Items.
- * Sonst nur die angegebenen Pfade (Punkt-Notation, z.B. "body.text").
+ * No fields: all values of the item.
+ * Otherwise only the given paths (dot notation, for example "body.text").
  */
 export function applyToItem(json: IDataObject, fields: string[], fn: ValueFn): IDataObject {
 	if (!fields.length) return mapValues(json, fn) as IDataObject;

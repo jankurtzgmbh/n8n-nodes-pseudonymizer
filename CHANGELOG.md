@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.0]
+
+Adapted to the [verification guidelines](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines) of n8n. See [Update to version 0.3](README.md#update-to-version-03).
+
+### Changed
+- **Breaking:** the nodes „Pseudonymisieren“ and „Re-Identifizieren“ are now one node „Pseudonymizer“ with the operations „Pseudonymize“ and „Re-Identify“. Saved nodes „Pseudonymisieren“ keep working, saved nodes „Re-Identifizieren“ have to be replaced
+- User interface and error messages are English. Token types such as `FIRMA` stay as they are
+- The hint that the wrapper adds to the system prompt is English
+- The wrapper is called „Pseudonymizer Chat Model“
+
+### Added
+- The credential can be tested: n8n checks the length of the secret when it is saved
+- Icons for the dark theme and for the credential
+
 ## [0.2.2]
 
 ### Fixed

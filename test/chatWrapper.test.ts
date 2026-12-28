@@ -247,7 +247,7 @@ test('Erfundene Kürzel: Warnung bzw. Fehler', async () => {
 	assert.equal(w.warnings.length, 1);
 
 	const e = setup([() => new AIMessage('Grüße an «PERSON_ZZZZZ»')], { onUnknown: 'error' });
-	await assert.rejects(() => e.model.invoke([USER]), /Unbekannte Kürzel/);
+	await assert.rejects(() => e.model.invoke([USER]), /Unknown tokens/);
 });
 
 test('Zusammenspiel mit dem Pseudonymisieren-Node (gemeinsame Zuordnung)', async () => {
