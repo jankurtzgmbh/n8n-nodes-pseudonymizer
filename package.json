@@ -12,7 +12,8 @@
   ],
   "license": "MIT",
   "author": {
-    "name": "Jan Kurtz GmbH"
+    "name": "Jan Kurtz GmbH",
+    "email": "it@jankurtz.de"
   },
   "homepage": "https://github.com/jankurtzgmbh/n8n-nodes-pseudonymizer",
   "repository": {

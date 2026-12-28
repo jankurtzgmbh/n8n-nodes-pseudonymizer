@@ -17,7 +17,7 @@ The user interface in the repositories of the organization is German. **This rep
 | English only | Yes, see above for token types |
 | No dependencies, no environment variables, no files | Yes |
 | MIT license, public repository, documentation | Yes |
-| Linter without errors | One error left: `author` in `package.json` has no e-mail address |
+| Linter without errors | Yes |
 | Published by a GitHub action with provenance | Open |
 | Integrates one third-party service, no logic node | Open, only n8n can decide: the package does not connect to a service |
 | Chat model wrapper loads LangChain from the n8n installation | Open, only n8n can decide |
