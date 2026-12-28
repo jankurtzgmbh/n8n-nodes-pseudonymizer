@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@langchain/core": "^1.2.8",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "n8n-workflow": "^2.0.0",
     "typescript": "^5.0.0"
   }
