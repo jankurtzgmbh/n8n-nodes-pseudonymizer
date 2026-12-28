@@ -1,0 +1,131 @@
+{
+  "name": "Test: Pseudonymisierung Roundtrip",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "text",
+              "value": "Sehr geehrte Frau Sabine Brenner,\n\nvielen Dank für Ihre Bestellung (Kunde 51234). Bitte überweisen Sie auf DE89 3704 0044 0532 0130 00.\nRückfragen gern an s.brenner@gartenlust.example oder 030 23125-045.\nLieferanschrift: Gartenlust GmbH, Musterstraße 13, 12345 Musterstadt.\nFrau Brenner bittet um Avis zu Artikel 512567.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2",
+      "name": "Beispiel-Mail",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "tokenMode": "random",
+        "fields": "text",
+        "dictionary": "{ \"FIRMA\": [\"Gartenlust GmbH\"] }",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Pseudonymisieren",
+      "type": "n8n-nodes-pseudonymizer.pseudonymize",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simuliert eine KI-Antwort, damit der Test ohne LLM-Credentials läuft.\n// Später durch einen echten AI-Agent / Chat-Model-Node ersetzen.\nreturn $input.all().map(item => {\n  const t = item.json.text;\n  const person = (t.match(/«PERSON_\\w+»/) || [''])[0];\n  const firma  = (t.match(/«FIRMA_\\w+»/)  || [''])[0];\n  const mail   = (t.match(/«EMAIL_\\w+»/)  || [''])[0];\n  return { json: {\n    output: `Zusammenfassung: ${person} von ${firma} möchte ein Avis. Antwort an ${mail}. ` +\n            `Bitte auch «PERSON_ZZZZZ» informieren.`  // erfundenes Kürzel -> Warnung\n  }};\n});"
+      },
+      "id": "4",
+      "name": "KI-Simulation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fields": "output",
+        "mappingSource": "vault",
+        "onUnknown": "warn",
+        "options": {}
+      },
+      "id": "5",
+      "name": "Re-Identifizieren",
+      "type": "n8n-nodes-pseudonymizer.depseudonymize",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Beispiel-Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Beispiel-Mail": {
+      "main": [
+        [
+          {
+            "node": "Pseudonymisieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pseudonymisieren": {
+      "main": [
+        [
+          {
+            "node": "KI-Simulation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KI-Simulation": {
+      "main": [
+        [
+          {
+            "node": "Re-Identifizieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {}
+}
