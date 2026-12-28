@@ -110,7 +110,7 @@ This is **pseudonymisation** (Art. 4 No. 5 GDPR), not anonymisation: the data st
 
 ## Build and try
 
-Requires Node.js 22.
+Requires Node.js 24, like n8n itself.
 
 ```
 npm ci
