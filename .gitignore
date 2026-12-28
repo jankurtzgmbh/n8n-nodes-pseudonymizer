@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tgz
+*.log
+.env*
+.DS_Store
+__pycache__/
+*.pyc
+STATUS.md
+# Local data must never be committed
+private/
