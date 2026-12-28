@@ -1,5 +1,5 @@
 {
-  "name": "Test: Pseudonymisierung Roundtrip",
+  "name": "Test: pseudonymization round trip",
   "nodes": [
     {
       "parameters": {},
@@ -27,7 +27,7 @@
         "options": {}
       },
       "id": "2",
-      "name": "Beispiel-Mail",
+      "name": "Sample Mail",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
@@ -37,13 +37,14 @@
     },
     {
       "parameters": {
+        "operation": "pseudonymize",
         "tokenMode": "random",
         "fields": "text",
         "dictionary": "{ \"FIRMA\": [\"Gartenlust GmbH\"] }",
         "options": {}
       },
       "id": "3",
-      "name": "Pseudonymisieren",
+      "name": "Pseudonymizer",
       "type": "n8n-nodes-pseudonymizer.pseudonymize",
       "typeVersion": 1,
       "position": [
@@ -53,10 +54,10 @@
     },
     {
       "parameters": {
-        "jsCode": "// Simuliert eine KI-Antwort, damit der Test ohne LLM-Credentials läuft.\n// Später durch einen echten AI-Agent / Chat-Model-Node ersetzen.\nreturn $input.all().map(item => {\n  const t = item.json.text;\n  const person = (t.match(/«PERSON_\\w+»/) || [''])[0];\n  const firma  = (t.match(/«FIRMA_\\w+»/)  || [''])[0];\n  const mail   = (t.match(/«EMAIL_\\w+»/)  || [''])[0];\n  return { json: {\n    output: `Zusammenfassung: ${person} von ${firma} möchte ein Avis. Antwort an ${mail}. ` +\n            `Bitte auch «PERSON_ZZZZZ» informieren.`  // erfundenes Kürzel -> Warnung\n  }};\n});"
+        "jsCode": "// Simulates an AI answer, so that the test runs without LLM credentials.\n// Replace it with a real AI Agent or chat model node later.\nreturn $input.all().map(item => {\n  const t = item.json.text;\n  const person = (t.match(/«PERSON_\\w+»/) || [''])[0];\n  const firma  = (t.match(/«FIRMA_\\w+»/)  || [''])[0];\n  const mail   = (t.match(/«EMAIL_\\w+»/)  || [''])[0];\n  return { json: {\n    output: `Zusammenfassung: ${person} von ${firma} möchte ein Avis. Antwort an ${mail}. ` +\n            `Bitte auch «PERSON_ZZZZZ» informieren.`  // invented token -> warning\n  }};\n});"
       },
       "id": "4",
-      "name": "KI-Simulation",
+      "name": "AI Simulation",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -66,14 +67,15 @@
     },
     {
       "parameters": {
+        "operation": "reidentify",
         "fields": "output",
         "mappingSource": "vault",
         "onUnknown": "warn",
         "options": {}
       },
       "id": "5",
-      "name": "Re-Identifizieren",
-      "type": "n8n-nodes-pseudonymizer.depseudonymize",
+      "name": "Re-Identify",
+      "type": "n8n-nodes-pseudonymizer.pseudonymize",
       "typeVersion": 1,
       "position": [
         880,
@@ -86,40 +88,40 @@
       "main": [
         [
           {
-            "node": "Beispiel-Mail",
+            "node": "Sample Mail",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Beispiel-Mail": {
+    "Sample Mail": {
       "main": [
         [
           {
-            "node": "Pseudonymisieren",
+            "node": "Pseudonymizer",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Pseudonymisieren": {
+    "Pseudonymizer": {
       "main": [
         [
           {
-            "node": "KI-Simulation",
+            "node": "AI Simulation",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "KI-Simulation": {
+    "AI Simulation": {
       "main": [
         [
           {
-            "node": "Re-Identifizieren",
+            "node": "Re-Identify",
             "type": "main",
             "index": 0
           }

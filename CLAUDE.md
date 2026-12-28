@@ -10,6 +10,6 @@ Binding for people and AI tools. They override tool defaults, including a branch
 - Fill in the PR template and tick exactly one option on domain decisions. Only the responsible person approves domain decisions; never tick the approval for them.
 - The repositories are public: no real company, partner, customer or server data anywhere. Local data stays in `private/`.
 - Every domain rule has a test. Every bug fix starts with a failing test.
-- Code, comments and docs in English, user interface in German.
+- Code, comments and docs in English. User interface in English too: an exception for this repository, because n8n verifies English nodes only (see `docs/n8n-verification.md`).
 - Dependencies: MIT, Apache-2.0, BSD-2/3-Clause or MS-PL only, listed in `THIRD-PARTY-NOTICES.md`.
 - Versions: SemVer, tags `vX.Y.Z`, `CHANGELOG.md`.

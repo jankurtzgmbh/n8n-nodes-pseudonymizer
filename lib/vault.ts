@@ -1,15 +1,15 @@
 import { Session, SessionOptions } from './engine';
 
 /**
- * Flüchtiger In-Memory-Speicher für Zuordnungen.
- * Schlüssel: <executionId>:<scope>. Nichts davon landet in der n8n-Datenbank.
+ * Volatile in-memory store for mappings.
+ * Key: <executionId>:<scope>. Nothing of it is written to the n8n database.
  *
- * Grenzen (siehe README):
- *  - Sub-Workflows haben eine eigene executionId
- *  - Wait-Nodes / Neustart von n8n => Zuordnung weg
- *  - Queue-Mode: eine Ausführung läuft auf einem Worker, das passt;
- *    wird sie fortgesetzt (Wait), ggf. auf einem anderen => Zuordnung weg
- *  Dafür gibt es die Option "Zuordnung im Item mitführen".
+ * Limits (see README):
+ *  - Sub-workflows have an execution ID of their own
+ *  - Wait nodes or a restart of n8n: the mapping is gone
+ *  - Queue mode: one execution runs on one worker, which is fine;
+ *    if it is continued (Wait), maybe on another one, the mapping is gone
+ *  The option "Include Mapping in Item" is there for these cases.
  */
 interface VaultEntry {
 	session: Session;
@@ -36,7 +36,7 @@ export function getOrCreateSession(key: string, opts: SessionOptions, ttlMinutes
 	if (existing && existing.expires >= now) {
 		if (existing.session.mode !== opts.mode) {
 			throw new Error(
-				`Für diese Ausführung/Scope existiert bereits eine Zuordnung im Modus "${existing.session.mode}"`,
+				`This execution and scope already have a mapping in the mode "${existing.session.mode}"`,
 			);
 		}
 		existing.expires = now + ttlMinutes * 60_000;
@@ -61,7 +61,7 @@ export function deleteSession(key: string): void {
 	store.delete(key);
 }
 
-/** nur für Tests */
+/** for tests only */
 export function _vaultSize(): number {
 	return store.size;
 }

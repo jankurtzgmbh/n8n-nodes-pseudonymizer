@@ -1,18 +1,19 @@
 {
   "name": "n8n-nodes-pseudonymizer",
-  "version": "0.2.2",
-  "description": "Pseudonymisiert personenbezogene Daten in n8n, bevor sie an eine KI gehen, und setzt sie danach wieder ein.",
+  "version": "0.3.0",
+  "description": "Replaces personal data with tokens in n8n before it goes to an AI model, and puts it back afterwards.",
   "keywords": [
     "n8n-community-node-package",
     "n8n",
     "pseudonymization",
     "pii",
-    "dsgvo",
+    "gdpr",
     "ai"
   ],
   "license": "MIT",
   "author": {
-    "name": "Jan Kurtz GmbH"
+    "name": "Jan Kurtz GmbH",
+    "email": "it@jankurtz.de"
   },
   "homepage": "https://github.com/jankurtzgmbh/n8n-nodes-pseudonymizer",
   "repository": {
@@ -36,7 +37,6 @@
     ],
     "nodes": [
       "dist/nodes/Pseudonymize/Pseudonymize.node.js",
-      "dist/nodes/Depseudonymize/Depseudonymize.node.js",
       "dist/nodes/PseudonymizerChatModel/PseudonymizerChatModel.node.js"
     ]
   },

@@ -9,6 +9,9 @@ file:tools/hygiene/allowlist.txt
 # Platform addresses (GitHub web commits, Dependabot)
 domain:github.com
 
+# Public contact address of the publisher, required in package.json by n8n
+it@jankurtz.de
+
 # Reserved for examples (RFC 2606)
 domain:example
 # Invented or officially fictional values of the tests and example workflows
