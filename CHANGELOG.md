@@ -15,6 +15,7 @@ Adapted to the [verification guidelines](https://docs.n8n.io/connect/create-node
 ### Added
 - The credential can be tested: n8n checks the length of the secret when it is saved
 - Icons for the dark theme and for the credential
+- Versions are published by a GitHub action with a provenance statement ([Release](docs/release.md))
 
 ## [0.2.2]
 
