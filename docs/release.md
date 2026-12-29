@@ -30,23 +30,23 @@ A published version cannot be replaced, only followed by a higher one.
 Only a person with an npm account can do this. **It makes the package name public:** npm creates a placeholder version `0.0.0-stage`. So do it only after the publication has been approved in the company.
 
 1. Create an npm account for the company and switch on two-factor authentication.
-2. Create the package. npm links a workflow only to a package that exists, so the first staging is done locally and then thrown away. Requires npm 11.15 or later (`npm --version`), in a clean checkout of `main`:
+2. Create the package. npm links a workflow only to a package that exists, so a throwaway version is staged locally. Requires npm 11.15 or later, in a clean checkout of `main`:
 
    ```
    npm login
    npm ci --ignore-scripts
    npm run build
+   npm version 0.0.1 --no-git-tag-version
    npm stage publish --access public
-   npm stage list n8n-nodes-pseudonymizer
-   npm stage reject <stage-id>
    ```
 
-   Do **not** approve this one: it has no provenance.
-3. Link the workflow, with permission to stage only:
+   Do **not** approve version `0.0.1`: it has no provenance. Do **not** reject it yet either: as long as nothing else is published, npm then removes the whole package and [blocks the name for 24 hours](https://docs.npmjs.com/policies/unpublish/).
+3. Link the workflow, with permission to stage only. Confirm it within about 5 minutes:
 
    ```
    npm trust github n8n-nodes-pseudonymizer --repo jankurtzgmbh/n8n-nodes-pseudonymizer --file publish.yml --allow-stage-publish
    ```
 
-4. Publish the first version as described above **within 2 days**, including the approval. npm removes a link that has not been used successfully by then; in that case repeat step 3.
-5. In the package settings on npmjs.com, under **Publishing access**, select "Require two-factor authentication and disallow tokens".
+4. Publish the first real version as described above **within 2 days**, including the approval. npm removes a link that has not been used successfully by then; in that case repeat step 3.
+5. Only when the real version is public: reject `0.0.1` under **Staged Packages**, and log out with `npm logout`.
+6. In the package settings on npmjs.com, under **Publishing access**, select "Require two-factor authentication and disallow tokens".
