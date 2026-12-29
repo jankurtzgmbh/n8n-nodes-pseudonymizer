@@ -1,0 +1,46 @@
+name: Publish
+
+# Stages a version on npm when a tag vX.Y.Z is pushed. It is not public until a maintainer approves it
+# on npmjs.com with two-factor authentication. See docs/release.md.
+# The trusted publisher on npm refers to the name of this file: do not rename it.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  stage:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Signs the provenance statement and logs in to npm, so no npm token is stored anywhere
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare tag, version, changelog and main
+        run: bash scripts/check-release.sh "$GITHUB_REF_NAME"
+      # No cache here: nothing from other runs may end up in the package
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Restore
+        run: npm ci --ignore-scripts
+      - name: Build
+        run: npm run build
+      - name: Stage on npm
+        run: npm stage publish --provenance --access public

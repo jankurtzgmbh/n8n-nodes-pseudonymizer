@@ -18,7 +18,7 @@ The user interface in the repositories of the organization is German. **This rep
 | No dependencies, no environment variables, no files | Yes |
 | MIT license, public repository, documentation | Yes |
 | Linter without errors | Yes |
-| Published by a GitHub action with provenance | Open |
+| Published by a GitHub action with provenance | Prepared, see [Release](release.md). Nothing is published yet |
 | Integrates one third-party service, no logic node | Open, only n8n can decide: the package does not connect to a service |
 | Chat model wrapper loads LangChain from the n8n installation | Open, only n8n can decide |
 
@@ -31,4 +31,4 @@ npm run build
 npx @n8n/scan-community-package .
 ```
 
-This checks source and package with the rules n8n uses. Provenance is checked for published packages only. The scanner is not a dependency of this repository, because its license is not on the list of allowed licenses.
+This checks source and package with the rules n8n uses. CI runs it for every pull request. Provenance is checked for published packages only. The scanner is not a dependency of this repository, because its license is not on the list of allowed licenses.

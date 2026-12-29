@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Also run by publish.yml before a version is staged
+  workflow_call:
 
 permissions:
   contents: read
@@ -23,6 +25,11 @@ jobs:
         run: npm ci
       - name: Build and test
         run: npm test
+      # The scanner that n8n uses for verification. It is not a dependency because of its license.
+      - name: Rules of n8n
+        run: |
+          npm install --prefix "$RUNNER_TEMP/scanner" --ignore-scripts --no-audit --no-fund @n8n/scan-community-package@1.9.0
+          node "$RUNNER_TEMP/scanner/node_modules/@n8n/scan-community-package/dist/cli.js" .
       # Only what ships with the package: n8n itself is a peer dependency and is updated with n8n.
       - name: Vulnerable packages
         run: npm audit --omit=dev

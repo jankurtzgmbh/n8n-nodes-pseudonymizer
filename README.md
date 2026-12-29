@@ -153,7 +153,7 @@ Example workflows in `examples/`, with invented data:
 - `test-roundtrip.workflow.json`: main flow, both operations, the AI is simulated by a Code node, no credentials needed
 - `test-agent-wrapper.workflow.json`: AI Agent, wrapper, OpenAI and a simulated ERP tool; needs an OpenAI credential or another model
 
-Further documents: [Changelog](CHANGELOG.md), [n8n verification](docs/n8n-verification.md), [Real-data check](docs/real-data-check.md).
+Further documents: [Changelog](CHANGELOG.md), [n8n verification](docs/n8n-verification.md), [Release](docs/release.md), [Real-data check](docs/real-data-check.md).
 
 ## Development and review
 
