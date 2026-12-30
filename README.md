@@ -21,6 +21,10 @@ Wrapper:    AI Agent ──Chat Model── Pseudonymizer Chat Model ──Chat 
 
 Updating from version 0.2? See [Update to version 0.3](#update-to-version-03).
 
+## Install
+
+In a self-hosted n8n, open **Settings → Community nodes → Install** and enter `n8n-nodes-pseudonymizer`. n8n has not verified the package, so it is not available in n8n Cloud.
+
 ## Wrapper: Pseudonymizer Chat Model
 
 Connect it to the "Chat Model" input instead of the model, and connect the real model to the wrapper. It works with every node that has this input (AI Agent, Basic LLM Chain, Text Classifier, Information Extractor …).
@@ -146,7 +150,7 @@ npm test
 npm pack
 ```
 
-`npm test` builds to `dist/` and runs the tests. Install the package file in a self-hosted n8n (in the container: `cd ~/.n8n/nodes && npm install /path/n8n-nodes-pseudonymizer-<version>.tgz`) and restart n8n.
+`npm test` builds to `dist/` and runs the tests. To try a local build, install the package file in a self-hosted n8n (in the container: `cd ~/.n8n/nodes && npm install /path/n8n-nodes-pseudonymizer-<version>.tgz`) and restart n8n.
 
 Example workflows in `examples/`, with invented data:
 

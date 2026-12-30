@@ -1,6 +1,6 @@
 # n8n verification
 
-n8n can verify community nodes, so that users find them in the nodes panel. This document says how the package stands against the [verification guidelines](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines). Nothing has been submitted to n8n and nothing is published on npm yet.
+n8n can verify community nodes, so that users find them in the nodes panel. This document says how the package stands against the [verification guidelines](https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines). The package is [published on npm](https://www.npmjs.com/package/n8n-nodes-pseudonymizer). Nothing has been submitted to n8n yet.
 
 ## Exception from the organization rules
 
@@ -18,7 +18,7 @@ The user interface in the repositories of the organization is German. **This rep
 | No dependencies, no environment variables, no files | Yes |
 | MIT license, public repository, documentation | Yes |
 | Linter without errors | Yes |
-| Published by a GitHub action with provenance | Prepared, see [Release](release.md). Nothing is published yet |
+| Published by a GitHub action with provenance | Yes, since 0.3.0, see [Release](release.md) |
 | Integrates one third-party service, no logic node | Open, only n8n can decide: the package does not connect to a service |
 | Chat model wrapper loads LangChain from the n8n installation | Open, only n8n can decide |
 
